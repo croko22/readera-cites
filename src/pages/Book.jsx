@@ -5,14 +5,11 @@ import { FaCopy, FaList, FaTh } from "react-icons/fa";
 import {
   ArrowLeft,
   ArrowRight,
-  ArrowUp,
-  ArrowDown,
   ChevronDown,
   Check,
   Clock,
   FileJson,
   FileText,
-  Palette,
 } from "lucide-react";
 import { CitesList } from "../components/CitesList";
 import { Search } from "../components/Search";
@@ -27,6 +24,9 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
+import { citationMatches, getCitationMatch } from "../lib/citationSearch";
+import { highlightText } from "../lib/libraryFilters";
+import { readNavigationBooks } from "../hooks/useLibraryNavigation";
 import { getBooks } from "../lib/booksStorage";
 import { copyTextToClipboard } from "../lib/clipboard";
 import {
@@ -50,18 +50,17 @@ import {
   TooltipTrigger,
 } from "../components/ui/tooltip";
 
-const MIN_SKELETON_MS = 300;
-
 // ── Sort options ─────────────────────────────────────────────────────
 const SORT_OPTIONS = [
-  { key: "page-asc", label: "page, low to high", icon: ArrowUp },
-  { key: "page-desc", label: "page, high to low", icon: ArrowDown },
-  { key: "date-new", label: "date, newest first", icon: Clock },
-  { key: "date-old", label: "date, oldest first", icon: Clock },
-  { key: "color", label: "Color", icon: Palette },
+  { key: "page-asc", label: "page, low to high" },
+  { key: "page-desc", label: "page, high to low" },
+  { key: "date-new", label: "date, newest first" },
+  { key: "date-old", label: "date, oldest first" },
+  { key: "color", label: "Color" },
 ];
 
 const ALL_COLORS_FILTER = 7;
+const EMPTY_ROUTE = {};
 
 function toSafeFilename(value, fallback = "citations") {
   const base = String(value || fallback)
@@ -116,65 +115,47 @@ export const Book = () => {
   const [view, setView] = useState("list");
   const [sortKey, setSortKey] = useState("page-asc");
   const [loading, setLoading] = useState(true);
-  const [Cites, setCites] = useState([]);
-  const [searchText, setSearchText] = useState("");
+  const location = useLocation();
+  const route = location.state || EMPTY_ROUTE;
+  const [searchText, setSearchText] = useState(route.citationQuery || "");
+  const [selectedIndex, setSelectedIndex] = useState(route.citationIndex ?? null);
   const [selectedColor, setSelectedColor] = useState(ALL_COLORS_FILTER);
 
   const { id } = useParams();
-  const location = useLocation();
   const navigate = useNavigate();
-  const [Book, setBook] = useState(location.state || null);
+  const routeBook = route.book || (route.data ? route : null);
+  const [Book, setBook] = useState(routeBook?.data?.doc_md5 === id ? routeBook : null);
   const [allBooks, setAllBooks] = useState(null);
 
-  // Load book data when navigating directly (no router state)
+  // A direct visit reads storage once; library navigation reuses its collection.
   useEffect(() => {
     let cancelled = false;
-    const start = Date.now();
     const load = async () => {
-      const books = await getBooks();
+      const books = readNavigationBooks(route.libraryContext?.libraryKey) || await getBooks();
       if (cancelled) return;
       setAllBooks(books || []);
-      if (Book) {
-        setLoading(false);
-        return;
-      }
-      const found = books?.find((b) => b.data.doc_md5 === id) || null;
+      const found = routeBook?.data?.doc_md5 === id
+        ? routeBook : books?.find((b) => b?.data?.doc_md5 === id);
       if (!found) {
-        navigate("/upload");
+        navigate("/upload", { replace: true });
         return;
       }
-      const elapsed = Date.now() - start;
-      const remaining = MIN_SKELETON_MS - elapsed;
-      if (remaining > 0) {
-        await new Promise((r) => setTimeout(r, remaining));
-      }
-      if (cancelled) return;
       setBook(found);
       setLoading(false);
     };
     void load();
-    return () => {
-      cancelled = true;
-    };
-  }, [Book, id, navigate]);
+    return () => { cancelled = true; };
+  }, [id, navigate, routeBook, route.libraryContext?.libraryKey]);
 
-  // Scroll to top on mount
-  useEffect(() => {
-    window.scrollTo(0, 0);
-  }, []);
+  useEffect(() => { window.scrollTo(0, 0); }, [id]);
 
-  // Sync citations when Book loads
-  useEffect(() => {
-    if (Book) setCites(Book.citations);
-  }, [Book]);
-
-  // ── Sorted & filtered citations ──
   const sortedCites = useMemo(() => {
-    const filtered = Cites.filter((cite) =>
-      String(cite?.note_body || "").toLowerCase().includes(searchText.toLowerCase())
-    );
-    return sortCitations(filtered, sortKey);
-  }, [Cites, searchText, sortKey]);
+    const source = Array.isArray(Book?.citations) ? Book.citations : [];
+    const selected = selectedIndex == null ? source : source.filter((_, i) => i === selectedIndex);
+    return sortCitations(filterCitationsByColor(selected, selectedColor)
+      .filter((cite) => citationMatches(cite, searchText)), sortKey);
+  }, [Book, selectedIndex, selectedColor, searchText, sortKey]);
+  const changeSearch = (value) => { setSearchText(value); setSelectedIndex(null); };
 
   const citationCounts = useMemo(() => getCitationColorCounts(Book?.citations), [Book]);
 
@@ -190,7 +171,7 @@ export const Book = () => {
 
   const filterColors = (n) => {
     setSelectedColor(n);
-    setCites(filterCitationsByColor(Book?.citations, n));
+    setSelectedIndex(null);
   };
 
   // ── Book metadata ──
@@ -288,6 +269,7 @@ export const Book = () => {
       {/* ── Back to library ── */}
       <Link
         to="/"
+        state={{ libraryContext: route.libraryContext }}
         className="group mb-4 inline-flex items-center gap-2 text-muted-foreground transition-colors duration-200 hover:text-primary"
       >
         <ArrowLeft className="h-4 w-4 transition-transform group-hover:-translate-x-1" />
@@ -346,7 +328,7 @@ export const Book = () => {
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={downloadJson}>
                   <FileJson />
-                  <span>Download complete book JSON</span>
+                  <span>Download complete book analysis JSON <small className="block text-muted-foreground">For analysis, not a restorable backup</small></span>
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -376,7 +358,7 @@ export const Book = () => {
       </div>
 
       {/* ── Search ── */}
-      <Search searchText={searchText} setSearchText={setSearchText} searchMode="citations" label="Search citations in this book" />
+      <Search searchText={searchText} setSearchText={changeSearch} searchMode="citations" label="Search citations in this book" />
 
       {/* ── Filter + sort + view toggle toolbar ── */}
       <TooltipProvider>
@@ -450,33 +432,17 @@ export const Book = () => {
 
           {/* Sort toggles + view toggle */}
           <span className="flex min-w-0 flex-wrap items-center gap-2">
-            {SORT_OPTIONS.map((opt) => {
-              const Icon = opt.icon;
-              const isActive = sortKey === opt.key;
-              return (
-                <Tooltip key={opt.key}>
-                  <TooltipTrigger asChild>
-                    <Button
-                      onClick={() => setSortKey(opt.key)}
-                      variant={isActive ? "default" : "outline"}
-                      size="icon"
-                      aria-label={`Sort citations by ${opt.label}`}
-                      aria-pressed={isActive}
-                      className={
-                        isActive
-                          ? "motion-lift border border-primary"
-                          : "motion-lift border-border bg-secondary text-secondary-foreground hover:border-ring/50 hover:bg-secondary/80"
-                      }
-                    >
-                      <Icon className="h-4 w-4" />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent className="border-border bg-popover text-popover-foreground">
-                    <p>Sort by {opt.label}</p>
-                  </TooltipContent>
-                </Tooltip>
-              );
-            })}
+            <label className="flex items-center gap-2 text-sm text-muted-foreground">
+              Sort citations
+              <select
+                aria-label="Sort citations"
+                value={sortKey}
+                onChange={(event) => setSortKey(event.target.value)}
+                className="min-h-11 max-w-full rounded-lg border border-border bg-secondary px-3 text-secondary-foreground focus-visible:outline focus-visible:outline-ring"
+              >
+                {SORT_OPTIONS.map((opt) => <option key={opt.key} value={opt.key}>{opt.label}</option>)}
+              </select>
+            </label>
 
             <span className="w-px h-6 bg-secondary mx-1" />
 
@@ -503,6 +469,20 @@ export const Book = () => {
       </TooltipProvider>
 
       {/* ── Citations list ── */}
+      {searchText.trim() && sortedCites.length > 0 && (
+        <section aria-label="Search match" className="mt-4 rounded-lg border border-primary/40 bg-primary/10 p-3 text-sm">
+          <p className="mb-1 text-xs text-muted-foreground">
+            {selectedIndex == null ? "Matching citations" : "Selected citation"} - {getCitationMatch(sortedCites[0], searchText).field}
+          </p>
+          <p>{highlightText(getCitationMatch(sortedCites[0], searchText).text, searchText.trim()).map((part, i) =>
+            typeof part === "string" ? part : <mark key={i} className="rounded-sm bg-primary/20 text-foreground">{part.content}</mark>
+          )}</p>
+          {selectedIndex != null && (
+            <Button variant="link" onClick={() => setSelectedIndex(null)}>Show all matches in this book</Button>
+          )}
+        </section>
+      )}
+
       {sortedCites.length === 0 ? (
         <EmptyState
           icon="palette"
@@ -513,7 +493,7 @@ export const Book = () => {
               : "No citations with this color. Try selecting a different filter or 'All'."
           }
            actionLabel="Show all"
-           onAction={() => { filterColors(ALL_COLORS_FILTER); setSearchText(""); }}
+           onAction={() => { filterColors(ALL_COLORS_FILTER); changeSearch(""); }}
          />
       ) : (
         <CitesList cites={sortedCites} view={view} />
@@ -525,7 +505,7 @@ export const Book = () => {
           {prevBook ? (
             <Link
               to={`/book/${prevBook.data.doc_md5}`}
-              state={prevBook}
+              state={{ book: prevBook, libraryContext: route.libraryContext }}
               onClick={() => window.scrollTo(0, 0)}
               className="flex items-center gap-2 text-muted-foreground hover:text-primary transition-colors duration-200 group max-w-[45%]"
             >
@@ -540,7 +520,7 @@ export const Book = () => {
           {nextBook ? (
             <Link
               to={`/book/${nextBook.data.doc_md5}`}
-              state={nextBook}
+              state={{ book: nextBook, libraryContext: route.libraryContext }}
               onClick={() => window.scrollTo(0, 0)}
               className="flex items-center gap-2 text-muted-foreground hover:text-primary transition-colors duration-200 group max-w-[45%] justify-end text-right"
             >

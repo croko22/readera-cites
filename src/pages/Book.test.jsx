@@ -65,10 +65,10 @@ describe("Book clarity", () => {
     fireEvent.click(all);
     expect(all).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByText("Blue quote")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Sort citations by page, low to high" })).toHaveAttribute("aria-pressed", "true");
-    const descending = screen.getByRole("button", { name: "Sort citations by page, high to low" });
-    fireEvent.click(descending);
-    expect(descending).toHaveAttribute("aria-pressed", "true");
+    const sort = screen.getByRole("combobox", { name: "Sort citations" });
+    expect(sort).toHaveValue("page-asc");
+    fireEvent.change(sort, { target: { value: "page-desc" } });
+    expect(sort).toHaveValue("page-desc");
     expect(screen.getAllByRole("listitem")[0]).toHaveTextContent("Blue quote");
   });
 
@@ -77,7 +77,7 @@ describe("Book clarity", () => {
     openExport();
     expect(await screen.findByRole("menuitem", { name: "Copy filtered citations" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Download filtered Markdown" })).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "Download complete book JSON" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /Download complete book analysis JSON/ })).toBeInTheDocument();
   });
 
   it("preserves filtered clipboard and Markdown payloads and complete JSON exports", async () => {
@@ -141,4 +141,38 @@ describe("Book clarity", () => {
     );
     expect(document.querySelector("textarea")).toBeNull();
   });
+});
+
+it("loads direct book routes once without a skeleton timer", async () => {
+  render(<MemoryRouter initialEntries={["/book/b1"]}><Routes><Route path="/book/:id" element={<Book />} /></Routes></MemoryRouter>);
+  await screen.findByRole("heading", { name: "Deep Work" });
+  await waitFor(() => expect(getBooks).toHaveBeenCalledTimes(1));
+});
+
+it("opens an exact note-only result beyond the first page and highlights the matching field", async () => {
+  const many = { ...book, citations: Array.from({ length: 120 }, (_, i) => ({
+    note_body: `Quote ${i}`, note_page: i + 1, note_extra: i === 119 ? "Unique hidden note" : ""
+  })) };
+  getBooks.mockResolvedValue([many]);
+  render(<MemoryRouter initialEntries={[{ pathname: "/book/b1", state: {
+    book: many, citationQuery: "unique", citationIndex: 119
+  } }]}><Routes><Route path="/book/:id" element={<Book />} /></Routes></MemoryRouter>);
+  await screen.findByRole("heading", { name: "Deep Work" });
+  expect(screen.getByRole("textbox", { name: "Search citations in this book" })).toHaveValue("unique");
+  expect(screen.getByText("Quote 119")).toBeInTheDocument();
+  expect(screen.queryByText("Quote 0")).not.toBeInTheDocument();
+  expect(document.querySelector("mark")).toHaveTextContent("Unique");
+});
+
+it("keeps an explicitly selected common-query result visible even past page one", async () => {
+  const many = { ...book, citations: Array.from({ length: 120 }, (_, i) => ({ note_body: `Common quote ${i}`, note_page: i })) };
+  getBooks.mockResolvedValue([many]);
+  render(<MemoryRouter initialEntries={[{ pathname: "/book/b1", state: {
+    book: many, citationQuery: "common", citationIndex: 119,
+  } }]}><Routes><Route path="/book/:id" element={<Book />} /></Routes></MemoryRouter>);
+  await screen.findByRole("heading", { name: "Deep Work" });
+  expect(screen.getAllByRole("listitem")).toHaveLength(1);
+  expect(screen.getByRole("listitem")).toHaveTextContent("Common quote 119");
+  fireEvent.click(screen.getByRole("button", { name: "Show all matches in this book" }));
+  expect(screen.getAllByRole("listitem")).toHaveLength(10);
 });

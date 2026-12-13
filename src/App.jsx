@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { Routes, Route, useLocation } from "react-router-dom";
 
 import { Header } from "./components/Header";
@@ -11,6 +12,10 @@ import { ToTopButton } from "./components/ToTopButton";
 
 function App() {
   const location = useLocation();
+  useEffect(() => {
+    // Library restores its own history entry after data and progressive rows render.
+    if (location.pathname !== "/") window.scrollTo(0, 0);
+  }, [location.pathname, location.key]);
 
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">

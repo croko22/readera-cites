@@ -27,8 +27,8 @@ import {
  *   setSearchText, setSearchMode, setDateRange, setAuthorFilter,
  *   setAuthorSearch, setMinCitations, toggleFavs, toggleSort, restoreChanges
  */
-export function useLibraryFilters(books) {
-  const [state, dispatch] = useReducer(filterReducer, FILTER_INITIAL_STATE);
+export function useLibraryFilters(books, initialState) {
+  const [state, dispatch] = useReducer(filterReducer, { ...FILTER_INITIAL_STATE, ...initialState });
 
   const {
     searchText,
@@ -50,12 +50,6 @@ export function useLibraryFilters(books) {
     [authors, authorSearch],
   );
 
-  const citationResults = useMemo(() => {
-    if (searchMode !== "citations" || !searchText.trim() || !books)
-      return null;
-    return getCitationSearchResults(books, searchText);
-  }, [searchMode, searchText, books]);
-
   const filteredBooks = useMemo(() => {
     if (!books) return null;
     return applyLibraryFilters(books, {
@@ -68,6 +62,11 @@ export function useLibraryFilters(books) {
       sortState,
     });
   }, [books, searchText, searchMode, dateRange, authorFilter, minCitations, favoritesOnly, sortState]);
+
+  const citationResults = useMemo(() => {
+    if (searchMode !== "citations" || !searchText.trim() || !filteredBooks) return null;
+    return getCitationSearchResults(filteredBooks, searchText);
+  }, [searchMode, searchText, filteredBooks]);
 
   const insightsBooks = useMemo(() => {
     if (searchMode !== "insights") return [];
@@ -119,6 +118,7 @@ export function useLibraryFilters(books) {
   );
 
   return {
+    state,
     // state (raw, for read access)
     searchText,
     searchMode,

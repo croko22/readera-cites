@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 import { FaRedo, FaRegStar, FaStar, FaTimes } from "react-icons/fa";
 import {
   ArrowDownAZ,
@@ -38,6 +38,8 @@ import {
   getBookAuthor,
   getBookLastReadTime,
 } from "../lib/readeraVocab";
+import { getCitationMatch } from "../lib/citationSearch";
+import { readLibraryContext, useLibraryNavigation } from "../hooks/useLibraryNavigation";
 import { useLibraryFilters } from "../hooks/useLibraryFilters";
 import { buildCitationTimeline, getTimelinePeriodKey } from "../lib/timelineModel";
 
@@ -283,7 +285,7 @@ const CitationResults = ({ results, searchText, onOpenBook, onClear }) => {
             <button
               type="button"
               className="w-full cursor-pointer border-b border-border bg-card px-4 py-3 text-left transition-colors hover:bg-secondary/40"
-              onClick={() => onOpenBook(book.data.doc_md5)}
+              onClick={() => onOpenBook(book.data.doc_md5, { citationQuery: searchText })}
               aria-label={`Open ${getBookTitle(book)}`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -302,23 +304,29 @@ const CitationResults = ({ results, searchText, onOpenBook, onClear }) => {
             </button>
             <div className="space-y-2 bg-secondary/30 px-4 py-2">
               {matches.slice(0, 3).map((cite, idx) => (
-                <div
+                <button
+                  type="button"
                   key={idx}
-                  className="rounded-lg border border-border bg-card px-3 py-1.5 text-sm text-muted-foreground"
+                  data-library-focus={`citation:${book.data.doc_md5}:${book.citations.indexOf(cite)}`}
+                  onClick={() => onOpenBook(book.data.doc_md5, {
+                    citationQuery: searchText, citationIndex: book.citations.indexOf(cite),
+                  })}
+                  className="block w-full rounded-lg border border-border bg-card px-3 py-2 text-left text-sm text-muted-foreground hover:border-ring focus-visible:outline focus-visible:outline-ring"
                 >
+                  <span className="text-xs text-primary">{getCitationMatch(cite, searchText).field}</span>
                   <p className="line-clamp-2">
-                    {highlightText(cite.note_body || "", searchText.trim())}
+                    {highlightText(getCitationMatch(cite, searchText).text, searchText.trim())}
                   </p>
                   {cite.note_page != null && (
                     <span className="mt-1 inline-block text-xs text-muted-foreground">
                       Page {cite.note_page}
                     </span>
                   )}
-                </div>
+                </button>
               ))}
               {matches.length > 3 && (
                 <button
-                  onClick={() => onOpenBook(book.data.doc_md5)}
+                  onClick={() => onOpenBook(book.data.doc_md5, { citationQuery: searchText })}
                   className="cursor-pointer py-1 text-xs text-primary transition-colors hover:text-primary"
                 >
                   View all {matches.length} matches...
@@ -391,7 +399,10 @@ export const Library = () => {
   }, [navigate]);
 
   // ── Filter state + derivations (encapsulated in hook) ──
-  const filters = useLibraryFilters(Books);
+  const location = useLocation();
+  const initialContext = location.state?.libraryContext || readLibraryContext(location.key);
+  const filters = useLibraryFilters(Books, initialContext?.filters);
+  const { remember } = useLibraryNavigation(filters.state, !loading, Books);
   const {
     searchText,
     searchMode,
@@ -403,8 +414,13 @@ export const Library = () => {
   } = filters;
 
   const navigateToBook = useCallback(
-    (md5) => navigate(`/book/${md5}`),
-    [navigate],
+    (md5, match = {}) => navigate(`/book/${md5}`, {
+      state: {
+        book: Books?.find((book) => book.data.doc_md5 === md5),
+        libraryContext: remember(), ...match,
+      },
+    }),
+    [navigate, Books, remember],
   );
 
   const lastReadBook = useMemo(() => {
@@ -450,7 +466,14 @@ export const Library = () => {
   const hasCitationQuery = searchMode === "citations" && searchText.trim() !== "";
 
   return (
-    <div className="container mx-auto mb-10 mt-7 px-4">
+    <div className="container mx-auto mb-10 mt-7 px-4" onClickCapture={(event) => {
+      const link = event.target.closest("a[href]");
+      if (link?.getAttribute("href")?.startsWith("/book/") &&
+          !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && event.button === 0) {
+        event.preventDefault();
+        navigateToBook(decodeURIComponent(link.getAttribute("href").slice(6)));
+      }
+    }}>
       <section className="panel mb-5 rounded-2xl border-border px-4 py-4 sm:px-6 sm:py-5">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>

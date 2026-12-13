@@ -1,3 +1,4 @@
+import { citationMatches } from "./citationSearch";
 // ────────────────────────────────────────────────────────────
 // libraryFilters.js — Pure filter logic + shared accessors
 // Deep module: concentrates all filter/sort computation and
@@ -120,9 +121,7 @@ export function getCitationSearchResults(books, rawQuery) {
     const citations = Array.isArray(book?.citations) ? book.citations : [];
     const matches = [];
     for (const cite of citations) {
-      const body = String(cite?.note_body || "").toLowerCase();
-      const extra = String(cite?.note_extra || "").toLowerCase();
-      if (body.includes(query) || extra.includes(query)) {
+      if (citationMatches(cite, query)) {
         matches.push(cite);
       }
     }
