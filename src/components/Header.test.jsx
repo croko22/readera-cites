@@ -49,4 +49,17 @@ describe("Header navigation", () => {
       "/settings"
     );
   });
+
+  it("keeps every labeled control in a compact mobile header row", () => {
+    const { container } = renderHeader();
+    const navigation = screen.getByRole("navigation", { name: "Main" });
+    const row = navigation.firstElementChild.firstElementChild;
+
+    expect(row).toHaveClass("min-[375px]:flex-nowrap");
+    expect(screen.getByRole("link", { name: "Library" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Recent" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Upload backup" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Settings" })).toBeInTheDocument();
+    expect(container.querySelectorAll("nav[aria-label='Main'] a")).toHaveLength(5);
+  });
 });

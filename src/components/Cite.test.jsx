@@ -44,10 +44,13 @@ describe("Cite responsive actions", () => {
     render(<ul><Cite cite={cite} variant={variant} /></ul>);
     const copy = screen.getByRole("button", { name: "Copy citation" });
     const share = screen.getByRole("link", { name: "Share citation on X" });
+    const citation = screen.getByRole("listitem");
     for (const control of [copy, share]) expect(control).toHaveClass("h-11", "w-11");
-    expect(screen.getByRole("listitem")).toHaveClass("min-w-0", "[overflow-wrap:anywhere]");
-    expect(screen.getByText(cite.note_body)).toBeInTheDocument();
-    expect(screen.getByText(cite.note_extra)).toHaveClass("max-w-full");
+    expect(citation).toHaveClass("min-w-0", "[overflow-wrap:anywhere]");
+    expect(citation).not.toHaveClass("card-appear");
+    expect(citation).not.toHaveStyle({ animationDelay: "0ms" });
+    expect(screen.getByText(cite.note_body)).toHaveClass("text-base", "leading-7");
+    expect(screen.getByText(cite.note_extra)).toHaveClass("max-w-full", "text-sm");
     fireEvent.click(copy);
     await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith(`${cite.note_body}\nNote: ${cite.note_extra}\n(Page: 12)`));
     expect(share).toHaveAttribute("href", `https://twitter.com/intent/tweet?text=${cite.note_body}`);

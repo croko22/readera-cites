@@ -89,12 +89,11 @@ export const Cite = ({
     <li
       className={[
         c.bg,
-        isGrid ? "card-appear card-grid" : "motion-lift",
+        isGrid ? "card-grid" : "motion-lift",
         "min-w-0 list-none rounded-xl border [overflow-wrap:anywhere]",
         isGrid ? "p-3.5" : "p-5",
         c.border,
       ].join(" ")}
-      style={isGrid ? { animationDelay: `${index * 30}ms` } : undefined}
     >
       {source ? (
         <div className="mb-2 min-w-0 text-xs text-muted-foreground">{source}</div>
@@ -107,7 +106,7 @@ export const Cite = ({
                 "font-bold",
                 c.text,
                 "rounded-full border border-border bg-secondary",
-                isGrid ? "text-[11px] px-2 py-0.5" : "text-sm px-3 py-1",
+                isGrid ? "text-xs px-2 py-0.5" : "text-sm px-3 py-1",
               ].join(" ")}
             >
               Page {cite.note_page}
@@ -157,8 +156,8 @@ export const Cite = ({
       </TooltipProvider>
       <p
         className={[
-          "text-foreground leading-relaxed font-medium",
-          isGrid ? "mb-2 text-[13px]" : "mb-3 text-base",
+          "text-foreground text-base leading-7 font-normal",
+          isGrid ? "mb-2" : "mb-3",
         ].join(" ")}
       >
         {hasBody ? cite.note_body : fallback}
@@ -166,8 +165,8 @@ export const Cite = ({
       {cite.note_extra && (
         <small
           className={[
-            "inline-block max-w-full rounded-lg border border-border bg-secondary text-secondary-foreground",
-            isGrid ? "text-[11px] px-2.5 py-1.5" : "px-3 py-2",
+            "inline-block max-w-full rounded-lg border border-border bg-secondary text-secondary-foreground text-sm leading-6",
+            isGrid ? "px-2.5 py-1.5" : "px-3 py-2",
           ].join(" ")}
         >
           <b className="text-primary">Note:</b> {cite.note_extra}

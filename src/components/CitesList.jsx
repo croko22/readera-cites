@@ -32,9 +32,12 @@ export const CitesList = ({ cites, view = "list" }) => {
   const perPage = view === "grid" ? 20 : 10;
   const totalPages = Math.max(Math.ceil(cites.length / perPage), 1);
   const page = Math.min(requestedPage, totalPages);
-  const pagesToShow = totalPages > 10 ? 10 : totalPages;
-  let startPage = Math.max(page - Math.floor(pagesToShow / 2), 1);
-  let endPage = Math.min(page + Math.floor(pagesToShow / 2), totalPages);
+  const pagesToShow = Math.min(totalPages, 5);
+  const startPage = Math.max(
+    1,
+    Math.min(page - Math.floor(pagesToShow / 2), totalPages - pagesToShow + 1)
+  );
+  const endPage = Math.min(startPage + pagesToShow - 1, totalPages);
 
   useEffect(() => {
     setPage(1);
@@ -74,9 +77,11 @@ export const CitesList = ({ cites, view = "list" }) => {
         >
           <ChevronLeft className="h-4 w-4" />
         </Button>
-        <span aria-hidden="true" className="px-4 text-muted-foreground/70">
-          <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-        </span>
+        {startPage > 1 && (
+          <span aria-hidden="true" className="pagination-ellipsis px-2 text-muted-foreground/70">
+            <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+          </span>
+        )}
         {Array(endPage - startPage + 1)
           .fill("")
           .map((_, i) => (
@@ -92,9 +97,11 @@ export const CitesList = ({ cites, view = "list" }) => {
               {i + startPage}
             </Button>
           ))}
-        <span aria-hidden="true" className="px-4 text-muted-foreground/70">
-          <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-        </span>
+        {endPage < totalPages && (
+          <span aria-hidden="true" className="pagination-ellipsis px-2 text-muted-foreground/70">
+            <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+          </span>
+        )}
         <Button
           variant="outline"
           size="default"
@@ -123,8 +130,8 @@ export const CitesList = ({ cites, view = "list" }) => {
 
   return (
     <div ref={gridRef}>
-      {paginate("top")}
-      <div key={view} className="view-enter">
+      {totalPages > 1 && paginate("top")}
+      <div key={view}>
         {view === "list" ? (
           <ul className="space-y-2 mt-2 mb-2">
             {pageItems.map((cite, index) => (
@@ -151,7 +158,7 @@ export const CitesList = ({ cites, view = "list" }) => {
           </div>
         )}
       </div>
-      {paginate("bottom")}
+      {totalPages > 1 && paginate("bottom")}
     </div>
   );
 };

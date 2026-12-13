@@ -33,11 +33,29 @@ describe("CitesList", () => {
     const { rerender } = render(<CitesList cites={citations} />);
     expect(screen.getAllByRole("listitem")).toHaveLength(10);
     fireEvent.click(screen.getAllByRole("button", { name: "Page 5" })[0]);
-    fireEvent.click(screen.getAllByRole("button", { name: "Page 9" })[0]);
-    expect(screen.getByText("Quote 81")).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "Last page" })[0]);
+    expect(screen.getByText("Quote 91")).toBeInTheDocument();
     rerender(<CitesList cites={citations.slice(0, 3)} />);
     expect(screen.getAllByRole("listitem")).toHaveLength(3);
     expect(screen.getByText("Quote 1")).toBeInTheDocument();
+  });
+
+  it("hides pagination when all citations fit on one page", () => {
+    render(<CitesList cites={citations.slice(0, 3)} />);
+
+    expect(screen.getAllByRole("listitem")).toHaveLength(3);
+    expect(screen.queryByRole("navigation", { name: "Citation pages, top" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Citation pages, bottom" })).not.toBeInTheDocument();
+  });
+
+  it("shows ellipses only for page-number gaps", () => {
+    render(<CitesList cites={citations} />);
+    const navigation = screen.getByRole("navigation", { name: "Citation pages, top" });
+
+    expect(navigation.querySelectorAll(".pagination-ellipsis")).toHaveLength(1);
+    fireEvent.click(within(navigation).getByRole("button", { name: "Page 5" }));
+    fireEvent.click(within(navigation).getByRole("button", { name: "Next page" }));
+    expect(navigation.querySelectorAll(".pagination-ellipsis")).toHaveLength(2);
   });
 
   it("starts at the first page for a different result set even with the same length", () => {

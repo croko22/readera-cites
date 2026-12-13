@@ -119,17 +119,15 @@ body {
   from {
     opacity: 0;
     transform: translate3d(0, 18px, 0) scale(0.99);
-    filter: blur(8px);
   }
   to {
     opacity: 1;
     transform: translate3d(0, 0, 0) scale(1);
-    filter: blur(0);
   }
 }
 
 .animate-fade-in-up {
-  animation: fade-in-up 560ms cubic-bezier(0.19, 1, 0.22, 1) both;
+  animation: fade-in-up 260ms cubic-bezier(0.19, 1, 0.22, 1) both;
 }
 
 .panel {
@@ -191,11 +189,6 @@ body {
     box-shadow: none;
   }
 
-  .card-appear,
-  .view-enter {
-    animation: none;
-  }
-
   .card-grid:hover {
     box-shadow: none;
   }
@@ -209,36 +202,6 @@ body {
 @keyframes graphFadeIn {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes card-appear {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 12px, 0);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-.card-appear {
-  animation: card-appear 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-@keyframes view-enter {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 8px, 0);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-.view-enter {
-  animation: view-enter 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .card-grid {
