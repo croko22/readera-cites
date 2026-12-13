@@ -313,3 +313,25 @@ describe("background intake", () => {
     expect((await extractBooks(file)).books).toEqual([book]);
   });
 });
+
+
+describe("optional display metadata", () => {
+  it.each(["doc_format", "doc_lang"])("skips malformed %s while preserving optional text inputs", async (field) => {
+    const base = { data: { doc_md5: "synthetic", doc_title: "Test" }, citations: [] };
+    const valid = [base, ...[null, "", "epub", "en"].map((value) => ({
+      ...base, data: { ...base.data, [field]: value },
+    }))];
+    const invalid = [{}, [], true, 42].map((value) => ({
+      ...base, data: { ...base.data, [field]: value },
+    }));
+    const result = await extractBooks(new File([JSON.stringify({ docs: [...valid, ...invalid] })], "library.json"));
+    expect(result.books).toEqual(valid);
+    expect(result.warnings).toEqual(["4 book(s) skipped: invalid metadata or citations"]);
+  });
+
+  it.each(["doc_format", "doc_lang"])("rejects an import containing only malformed %s", async (field) => {
+    const doc = { data: { doc_md5: "synthetic", doc_title: "Test", [field]: {} }, citations: [] };
+    await expect(extractBooks(new File([JSON.stringify({ docs: [doc] })], "library.json")))
+      .rejects.toThrow("No usable books found. 1 book(s) skipped: invalid metadata or citations");
+  });
+});

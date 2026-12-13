@@ -90,6 +90,7 @@ export function validateLibraryShape(json) {
     const data = doc?.data;
     if (!isRecord(doc) || !isRecord(data)
       || !isOptionalText(data.doc_file_name_title) || !isOptionalText(data.doc_title)
+      || !isOptionalText(data.doc_format) || !isOptionalText(data.doc_lang)
       || !isOptionalText(data.doc_authors) || !Array.isArray(doc.citations)
       || !doc.citations.every((cite) => isRecord(cite)
         && isOptionalText(cite.note_body) && isOptionalText(cite.note_extra))) {
