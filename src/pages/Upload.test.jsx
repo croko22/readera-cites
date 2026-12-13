@@ -47,7 +47,7 @@ describe("Upload hardening", () => {
     const reading = deferred();
     extractBooks.mockReturnValueOnce(reading.promise);
     selectFile("replacement.bak");
-    fireEvent.click(screen.getByRole("button", { name: "Load Library" }));
+    expect(screen.queryByRole("button", { name: "Load Library" })).not.toBeInTheDocument();
     expect(setBooks).not.toHaveBeenCalled();
     await act(async () => reading.resolve({ books, warnings: [] }));
     const saving = deferred();
@@ -176,16 +176,52 @@ describe("Upload hardening", () => {
     expect(setBooks).toHaveBeenCalledTimes(2);
   });
 
-  it("does not navigate after unmounting during the post-save delay", async () => {
-    const view = await mountUpload();
+  it("navigates immediately after saving without an artificial delay", async () => {
+    await mountUpload();
     selectFile();
     const load = await screen.findByRole("button", { name: "Load Library" });
     vi.useFakeTimers();
     fireEvent.click(load);
     await act(async () => {});
-    expect(screen.getByRole("status")).toHaveTextContent("Library saved");
-    view.unmount();
-    expect(vi.getTimerCount()).toBe(0);
+    expect(screen.getByText("Library destination")).toBeInTheDocument();
+  });
+
+  it("puts the picker before optional help and reassures local processing", async () => {
+    await mountUpload();
+    const picker = screen.getByRole("button", { name: "Upload a ReadEra library file" });
+    const help = screen.getByText("How to export a ReadEra backup").closest("details");
+    expect(help).not.toHaveAttribute("open");
+    expect(picker.compareDocumentPosition(help) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText(/processed on this device/i)).toBeInTheDocument();
+  });
+
+  it("previews and saves only usable documents from real intake", async () => {
+    const actual = await vi.importActual("../lib/readEraIntake");
+    extractBooks.mockImplementationOnce(actual.extractBooks);
+    await mountUpload();
+    const file = { name: "library.json", text: async () => JSON.stringify({ docs: [
+      ...books, { data: { doc_title: "Broken" } }, null,
+    ] }) };
+    fireEvent.change(screen.getByLabelText("Upload library file"), { target: { files: [file] } });
+    fireEvent.click(await screen.findByRole("button", { name: "Preview" }));
+    expect(screen.getByText("Deep Work")).toBeInTheDocument();
+    expect(screen.queryByText("Broken")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Load Books" }));
+    await screen.findByText("Library destination");
+    expect(setBooks).toHaveBeenCalledExactlyOnceWith(books);
+  });
+
+  it("rejects an unusable backup before showing success or preview", async () => {
+    const actual = await vi.importActual("../lib/readEraIntake");
+    extractBooks.mockImplementationOnce(actual.extractBooks);
+    await mountUpload();
+    fireEvent.change(screen.getByLabelText("Upload library file"), { target: { files: [{
+      name: "library.json", text: async () => JSON.stringify({ docs: [{ data: { doc_title: "Broken" } }] }),
+    }] } });
+    expect(await screen.findByRole("alert")).toHaveTextContent("No usable books");
+    expect(screen.queryByText("File uploaded successfully!")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Preview" })).not.toBeInTheDocument();
+    expect(setBooks).not.toHaveBeenCalled();
   });
 
   it("keeps save status and retryable errors visible inside the preview dialog", async () => {

@@ -6,7 +6,17 @@ export function isSupportedFile(file) {
   return name.endsWith(".bak") || name.endsWith(".json");
 }
 
-export async function extractBooks(file) {
+export async function extractBooks(file, { signal } = {}) {
+  signal?.throwIfAborted();
+  if (typeof Worker !== "undefined" && (file.size >= 1_000_000 || file.name.toLowerCase().endsWith(".bak"))) {
+    const { extractInWorker } = await import("./readEraIntakeWorker");
+    const result = await extractInWorker(file, signal);
+    if (result) return result;
+  }
+  return extractBooksLocally(file);
+}
+
+export async function extractBooksLocally(file) {
   const lower = file.name.toLowerCase();
   const isBak = lower.endsWith(".bak");
   const isJson = lower.endsWith(".json");
@@ -18,7 +28,13 @@ export async function extractBooks(file) {
   let json;
   if (isBak) {
     const buffer = await file.arrayBuffer();
-    const unzipped = unzipSync(new Uint8Array(buffer));
+    const bytes = new Uint8Array(buffer);
+    // Scan the directory first; do not inflate covers or duplicate document data.
+    const names = [];
+    unzipSync(bytes, { filter: ({ name }) => { names.push(name); return false; } });
+    const library = names.find((name) => /(?:^|\/)library\.json$/i.test(name));
+    const unzipped = unzipSync(bytes, { filter: ({ name }) => library
+      ? name === library : /(?:^|\/)docs_\d+\.json$/i.test(name) });
     const entryKey = Object.keys(unzipped).find((key) =>
       key.toLowerCase().endsWith("library.json")
     );
@@ -38,7 +54,7 @@ export async function extractBooks(file) {
         if (!Array.isArray(part)) {
           throw new Error(`${key} must contain an array of documents`);
         }
-        docs.push(...part);
+        for (const doc of part) docs.push(doc);
       }
       json = { docs };
     }
@@ -46,48 +62,49 @@ export async function extractBooks(file) {
     json = JSON.parse(await file.text());
   }
 
-  const { valid, errors, books: validatedBooks } = validateLibraryShape(json);
-
-  if (!valid) {
-    throw new Error(errors.join("; "));
+  const { errors, books, warnings } = validateLibraryShape(json);
+  if (!books) throw new Error(errors.join("; "));
+  if (books.length === 0) {
+    throw new Error(`No usable books found. ${warnings.join("; ") || "The backup contains no documents"}`);
   }
-
-  const warnings = [];
-  const books = validatedBooks.filter((book) => {
-    const title = book?.data?.doc_file_name_title || book?.data?.doc_title;
-    return title != null && title !== "";
-  });
-
-  const skipped = validatedBooks.length - books.length;
-  if (skipped > 0) {
-    warnings.push(`${skipped} book(s) skipped: missing title`);
-  }
-
   return { books, warnings };
 }
 
-export function validateLibraryShape(json) {
-  const errors = [];
+const isRecord = (value) => value != null && typeof value === "object" && !Array.isArray(value);
+const isOptionalText = (value) => value == null || typeof value === "string";
 
-  if (!json || typeof json !== "object") {
+export function validateLibraryShape(json) {
+  if (!isRecord(json)) {
     return { valid: false, errors: ["library.json must be an object"], books: null };
   }
-
   if (!Array.isArray(json.docs)) {
-    return { valid: false, errors: ["library.json must contain a \"docs\" array"], books: null };
+    return { valid: false, errors: ['library.json must contain a "docs" array'], books: null };
   }
 
   const books = [];
+  const errors = [];
+  let missingTitle = 0;
+  let malformed = 0;
   for (let i = 0; i < json.docs.length; i++) {
     const doc = json.docs[i];
-    if (!doc || typeof doc !== "object") {
-      errors.push(`Document at index ${i} is not a valid object`);
+    const data = doc?.data;
+    if (!isRecord(doc) || !isRecord(data)
+      || !isOptionalText(data.doc_file_name_title) || !isOptionalText(data.doc_title)
+      || !isOptionalText(data.doc_authors) || !Array.isArray(doc.citations)
+      || !doc.citations.every((cite) => isRecord(cite)
+        && isOptionalText(cite.note_body) && isOptionalText(cite.note_extra))) {
+      errors.push(`Document at index ${i} has invalid metadata or citations`);
+      malformed++;
+    } else if (!(data.doc_file_name_title?.trim() || data.doc_title?.trim())) {
+      missingTitle++;
     } else {
       books.push(doc);
     }
   }
-
-  return { valid: errors.length === 0, errors, books };
+  const warnings = [];
+  if (missingTitle) warnings.push(`${missingTitle} book(s) skipped: missing title`);
+  if (malformed) warnings.push(`${malformed} book(s) skipped: invalid metadata or citations`);
+  return { valid: errors.length === 0, errors, books, warnings };
 }
 
 export function filterBooksWithCitations(books, minCitations = 1) {

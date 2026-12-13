@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { File } from "node:buffer";
 import { zipSync, strToU8 } from "fflate";
 import {
@@ -236,5 +236,80 @@ describe("extractBooks", () => {
     expect(result.books).toHaveLength(1);
     expect(result.books[0].data.doc_id).toBe("1");
     expect(result.warnings).toEqual(["1 book(s) skipped: missing title"]);
+  });
+});
+
+
+describe("safe intake", () => {
+  it("skips malformed documents before preview or persistence, retaining valid books", async () => {
+    const good = makeBook("good", "Good", 1);
+    const docs = [good, { data: { doc_title: "No citations" } }, null,
+      { ...good, data: { doc_title: { bad: true } } },
+      { ...good, citations: [null] }, { ...good, citations: [{ note_body: {} }] },
+      { ...good, data: { doc_title: "Bad author", doc_authors: [] } }];
+    const result = await extractBooks(new File([JSON.stringify({ docs })], "library.json"));
+    expect(result.books).toEqual([good]);
+    expect(result.warnings.join(" ")).toMatch(/6 book\(s\) skipped/);
+  });
+
+  it("rejects backups with no usable documents instead of reporting success", async () => {
+    for (const docs of [[], [{ data: { doc_title: "No citations" } }]]) {
+      await expect(extractBooks(new File([JSON.stringify({ docs })], "library.json")))
+        .rejects.toThrow(/No usable books/);
+    }
+  });
+
+  it("does not expand unrelated archive entries or numbered docs when library.json exists", async () => {
+    const archive = zipSync({
+      "library.json": strToU8(JSON.stringify({ docs: [makeBook("1", "Good", 1)] })),
+      "docs_1.json": strToU8("not json"),
+      "cover.jpg": strToU8("unrelated"),
+    });
+    // Unsupported compression on unrelated entries proves they are never expanded.
+    const view = new DataView(archive.buffer, archive.byteOffset, archive.byteLength);
+    for (let i = 0; i < archive.length - 46; i++) {
+      if (view.getUint32(i, true) === 0x02014b50) {
+        const length = view.getUint16(i + 28, true);
+        const name = new TextDecoder().decode(archive.subarray(i + 46, i + 46 + length));
+        if (name !== "library.json") view.setUint16(i + 10, 99, true);
+      }
+    }
+    const result = await extractBooks(new File([archive], "backup.bak"));
+    expect(result.books).toHaveLength(1);
+  });
+});
+
+
+describe("background intake", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const mockWorker = () => {
+    const worker = { postMessage: vi.fn(), terminate: vi.fn() };
+    vi.stubGlobal("Worker", vi.fn(function () { return worker; }));
+    return worker;
+  };
+  it("processes archives off-thread and terminates after returning validated books", async () => {
+    const worker = mockWorker();
+    const file = new File(["archive"], "backup.bak");
+    const pending = extractBooks(file);
+    await vi.waitFor(() => expect(worker.postMessage).toHaveBeenCalledWith(file));
+    const result = { books: [makeBook("1", "Good", 1)], warnings: [] };
+    worker.onmessage({ data: { result } });
+    expect(await pending).toEqual(result);
+    expect(worker.terminate).toHaveBeenCalledOnce();
+  });
+  it("terminates abandoned reads without accepting stale results", async () => {
+    const worker = mockWorker();
+    const controller = new AbortController();
+    const pending = extractBooks(new File(["archive"], "backup.bak"), { signal: controller.signal });
+    await vi.waitFor(() => expect(worker.postMessage).toHaveBeenCalled());
+    controller.abort();
+    await expect(pending).rejects.toThrow(/aborted/i);
+    expect(worker.terminate).toHaveBeenCalledOnce();
+  });
+  it("retains JSON imports when workers cannot be constructed", async () => {
+    vi.stubGlobal("Worker", vi.fn(function () { throw new Error("unavailable"); }));
+    const book = makeBook("1", "Good", 1);
+    const file = new File([JSON.stringify({ docs: [book] }), " ".repeat(1_000_000)], "library.json");
+    expect((await extractBooks(file)).books).toEqual([book]);
   });
 });

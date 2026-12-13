@@ -4,11 +4,10 @@ import { FaUpload, FaEye, FaFileImport, FaCheckCircle } from "react-icons/fa";
 import Toastify from "toastify-js";
 import { setBooks, getSettings } from "../lib/booksStorage";
 import { getBookTitle } from "../lib/readeraVocab";
-import { isSupportedFile, extractBooks, filterBooksWithCitations, getBackupMetadata } from "../lib/readEraIntake";
+import { isSupportedFile, extractBooks, filterBooksWithCitations } from "../lib/readEraIntake";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
-import { Badge } from "../components/ui/badge";
 import {
   Dialog,
   DialogContent,
@@ -52,7 +51,7 @@ export const Upload = () => {
   const fileInputRef = useRef(null);
   const busyRef = useRef(false);
   const mountedRef = useRef(true);
-  const navigationTimerRef = useRef(null);
+  const readControllerRef = useRef(null);
   const isBusy = operation !== "idle";
   const operationMessage = operation === "reading" ? "Reading backup..."
     : operation === "saving" ? "Saving library..."
@@ -68,7 +67,7 @@ export const Upload = () => {
     });
     return () => {
       mountedRef.current = false;
-      clearTimeout(navigationTimerRef.current);
+      readControllerRef.current?.abort();
     };
   }, []);
 
@@ -90,19 +89,19 @@ export const Upload = () => {
 
     busyRef.current = true;
     setOperation("reading");
+    setOriginalBooks(null);
+    setShowModal(false);
     setWarnings([]);
     setFileName(file.name);
 
+    const controller = new AbortController();
+    readControllerRef.current = controller;
     const load = async () => {
       try {
-        const { books, warnings } = await extractBooks(file);
+        const { books, warnings } = await extractBooks(file, { signal: controller.signal });
         if (!mountedRef.current) return;
         setOriginalBooks(books);
         setWarnings(warnings);
-
-        if (warnings.length > 0) {
-          warnings.forEach((w) => showToast(w, true));
-        }
 
         showToast("File loaded successfully!");
       } catch (error) {
@@ -178,7 +177,7 @@ export const Upload = () => {
         if (!mountedRef.current) return;
         setOperation("saved");
         showToast("Library loaded successfully!");
-        navigationTimerRef.current = setTimeout(() => navigate("/"), 500);
+        navigate("/");
       } catch (error) {
         if (!mountedRef.current) return;
         console.error("Storage error:", error);
@@ -193,40 +192,21 @@ export const Upload = () => {
   }, [originalBooks, filteredBooks, navigate]);
 
   return (
-    <div className="container mx-auto px-4 py-7">
-      <div className="grid items-start gap-7 md:grid-cols-2">
-        <div>
-          <p className="mb-2 text-xs font-semibold uppercase tracking-[0.22em] text-muted-foreground">Import flow</p>
-          <h1 className="mb-4 text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">Welcome to ReadEra - Book Notes</h1>
-          <p className="mb-4 text-base leading-relaxed text-muted-foreground sm:text-lg">
-            In the ReadEra app, navigate to the <b className="text-foreground">Backup & Restore</b> section
-            and export a ReadEra backup file.
-          </p>
-          <img
-            src="assets/img/bak-file.webp"
-            alt="ReadEra backup screen showing the Backup and Restore option"
-            className="panel mb-4 w-full rounded-xl border-border"
-          />
-          <p className="py-3 leading-relaxed text-muted-foreground">
-            Upload the <b className="text-foreground">.bak</b> file directly. Both older and newer ReadEra backup formats are supported.
-            {" "}You can also upload an older <code className="bg-secondary px-2 py-1 rounded text-primary border border-border">library.json</code> file.
-          </p>
-          <img
-            src="assets/img/json-file.webp"
-            alt="Example library.json file exported from ReadEra"
-            className="panel w-full rounded-xl border-border"
-          />
-        </div>
+    <div className="container mx-auto max-w-3xl px-4 py-6">
+      <div className="space-y-6">
+        <div className="space-y-5">
+          <h1 className="text-3xl font-semibold tracking-tight text-foreground">Import your library</h1>
+          <p className="text-sm text-muted-foreground">Your backup is processed on this device. Nothing is uploaded to a server.</p>
 
-        <div className="panel space-y-6 rounded-2xl border-border p-8">
-          <h2 className="text-2xl font-semibold tracking-tight text-foreground">
-            Upload your{" "}
-            <code className="bg-secondary px-2 py-1 rounded text-sm text-primary border border-border">library.json</code>
-            {" "}or{" "}
-            <code className="bg-secondary px-2 py-1 rounded text-sm text-primary border border-border">.bak</code>
-            {" "}file
-          </h2>
-
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept={ACCEPTED_FILE_TYPES.join(",")}
+            onChange={handleChange}
+            disabled={isBusy}
+            aria-label="Upload library file"
+            className="hidden"
+          />
           {/* Drag and Drop Zone */}
           <button
             type="button"
@@ -249,16 +229,6 @@ export const Upload = () => {
                 : "Upload a ReadEra library file"
             }
           >
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept={ACCEPTED_FILE_TYPES.join(",")}
-              onChange={handleChange}
-              disabled={isBusy}
-              aria-label="Upload library file"
-              className="hidden"
-            />
-            
             {originalBooks ? (
               <div className="space-y-3">
                  <FaCheckCircle className="mx-auto text-5xl text-primary" />
@@ -357,6 +327,14 @@ export const Upload = () => {
           )}
         </div>
       </div>
+
+      <details className="mt-6 border-t border-border pt-4 text-sm text-muted-foreground">
+        <summary className="cursor-pointer py-2 font-medium text-foreground focus-visible:outline focus-visible:outline-ring">How to export a ReadEra backup</summary>
+        <div className="space-y-3 pt-3 leading-relaxed">
+          <p>In ReadEra, open <b className="text-foreground">Backup &amp; Restore</b> and export a backup. Select the .bak file above; older library.json files also work.</p>
+          <img src="/assets/img/bak-file.webp" alt="ReadEra Backup and Restore screen" loading="lazy" className="w-full rounded-lg border border-border" />
+        </div>
+      </details>
 
       <Dialog open={showModal} onOpenChange={setShowModal}>
         <DialogContent className="max-h-[80vh] max-w-3xl overflow-y-auto border-border bg-popover">
