@@ -243,3 +243,33 @@ it("opens View all with the same query and active book filters, and resets fresh
   expect(screen.getAllByRole("listitem")).toHaveLength(10);
   expect(screen.queryByText("unrelated 12")).not.toBeInTheDocument();
 });
+
+it("prefers a newer keyed return snapshot after UI Back, query change and browser Back", async () => {
+  getBooks.mockResolvedValue(Array.from({ length: 85 }, (_, i) => ({
+    data: { doc_md5: `roundtrip-${i}`, doc_file_name_title: `Roundtrip ${i}`, doc_favorites_time: 0 },
+    citations: [{ note_body: i === 0 ? "alpha" : "world" }],
+  })));
+  render(<MemoryRouter initialEntries={[{ pathname: "/", key: crypto.randomUUID() }]}><HistoryBack /><Routes>
+    <Route path="/" element={<Library />} /><Route path="/book/:id" element={<Book />} />
+  </Routes></MemoryRouter>);
+  await screen.findByRole("link", { name: "Roundtrip 0" });
+  fireEvent.click(screen.getByRole("radio", { name: "Citations: search all citations" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Search all citations" }), { target: { value: "alpha" } });
+  fireEvent.click(screen.getByRole("button", { name: "Open Roundtrip 0" }));
+  await screen.findByRole("heading", { name: "Roundtrip 0" });
+  fireEvent.click(screen.getByRole("link", { name: "Back to Library" }));
+  fireEvent.change(await screen.findByRole("textbox", { name: "Search all citations" }), { target: { value: "world" } });
+  fireEvent.click(screen.getByRole("button", { name: "Show more matching books" }));
+  const key = "citation:roundtrip-50:0";
+  const result = document.querySelector(`[data-library-focus="${key}"]`);
+  result.focus();
+  Object.defineProperty(window, "scrollY", { configurable: true, value: 2300 });
+  fireEvent.click(result);
+  await screen.findByRole("heading", { name: "Roundtrip 50" });
+  fireEvent.click(screen.getByRole("button", { name: "Browser Back" }));
+  expect(await screen.findByRole("textbox", { name: "Search all citations" })).toHaveValue("world");
+  expect(screen.getByRole("button", { name: "Open Roundtrip 50" })).toBeInTheDocument();
+  await waitFor(() => expect(document.activeElement).toHaveAttribute("data-library-focus", key));
+  expect(window.scrollTo).toHaveBeenLastCalledWith(0, 2300);
+  Object.defineProperty(window, "scrollY", { configurable: true, value: 0 });
+});

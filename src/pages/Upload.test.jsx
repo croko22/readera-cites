@@ -1,12 +1,14 @@
 import React from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, Link, useNavigate } from "react-router-dom";
+import { Book } from "./Book";
+import { Library } from "./Library";
 import { Upload } from "./Upload";
 import { extractBooks } from "../lib/readEraIntake";
-import { getSettings, setBooks } from "../lib/booksStorage";
+import { getBooks, getSettings, setBooks } from "../lib/booksStorage";
 
 vi.mock("toastify-js", () => ({ default: vi.fn(() => ({ showToast: vi.fn() })) }));
-vi.mock("../lib/booksStorage", () => ({ getSettings: vi.fn(), setBooks: vi.fn() }));
+vi.mock("../lib/booksStorage", () => ({ getBooks: vi.fn(), getSettings: vi.fn(), setBooks: vi.fn(), getSearchHistory: vi.fn(async () => []), addSearchHistory: vi.fn(async () => {}), clearSearchHistory: vi.fn(async () => {}) }));
 vi.mock("../lib/readEraIntake", async (importOriginal) => ({
   ...await importOriginal(),
   extractBooks: vi.fn(),
@@ -239,4 +241,70 @@ describe("Upload hardening", () => {
     expect(load).toBeEnabled();
     expect(setBooks).toHaveBeenCalledTimes(1);
   });
+});
+
+const HistoryControls = () => {
+  const navigate = useNavigate();
+  return <><Link to="/upload">Upload another replacement</Link><button onClick={() => navigate(-1)}>Browser Back</button></>;
+};
+it.each(["library", "book", "removed book"])("discards old %s history snapshots only after successful replacement", async (historyTarget) => {
+  let stored = Array.from({ length: 5 }, (_, i) => ({
+    data: { doc_md5: `old-${i}`, doc_file_name_title: `Old ${i}`, doc_favorites_time: 0 },
+    citations: [{ note_body: "old quotation" }],
+  }));
+  const replacement = [{ ...books[0], data: { ...books[0].data, doc_md5: historyTarget === "removed book" ? "new-id" : "old-0", doc_file_name_title: "Replacement" } }];
+  getBooks.mockImplementation(async () => stored);
+  setBooks.mockImplementation(async (next) => { stored = next; });
+  extractBooks.mockResolvedValue({ books: replacement, warnings: [] });
+  vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+  render(<MemoryRouter initialEntries={[{ pathname: "/", key: crypto.randomUUID() }]}><HistoryControls /><Routes>
+    <Route path="/" element={<Library />} /><Route path="/book/:id" element={<Book />} /><Route path="/upload" element={<Upload />} />
+  </Routes></MemoryRouter>);
+  await screen.findByRole("link", { name: "Old 0" });
+  if (historyTarget !== "library") {
+    fireEvent.click(screen.getByRole("link", { name: "Old 0" }));
+    await screen.findByRole("heading", { name: "Old 0" });
+  }
+  fireEvent.click(screen.getByRole("link", { name: "Upload another replacement" }));
+  await waitFor(() => expect(screen.getByLabelText("Minimum citations per book:")).toHaveValue(0));
+  selectFile();
+  fireEvent.click(await screen.findByRole("button", { name: "Load Library" }));
+  await screen.findByRole("link", { name: "Replacement" });
+  expect(screen.getByText(/^1 books?$/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Browser Back" }));
+  await screen.findByLabelText("Upload library file");
+  fireEvent.click(screen.getByRole("button", { name: "Browser Back" }));
+  if (historyTarget === "removed book") {
+    await screen.findByLabelText("Upload library file");
+    expect(screen.queryByText("old quotation")).not.toBeInTheDocument();
+  } else if (historyTarget === "book") {
+    await screen.findByRole("heading", { name: "Replacement" });
+    expect(screen.queryByText("old quotation")).not.toBeInTheDocument();
+  } else {
+    await screen.findByRole("link", { name: "Replacement" });
+    expect(screen.queryByRole("link", { name: "Old 0" })).not.toBeInTheDocument();
+    expect(screen.getByText("1 book")).toBeInTheDocument();
+  }
+  vi.restoreAllMocks();
+});
+
+it("preserves the current search history context when replacement persistence fails", async () => {
+  getBooks.mockResolvedValue(books);
+  setBooks.mockRejectedValueOnce(new Error("quota"));
+  vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+  render(<MemoryRouter initialEntries={[{ pathname: "/", key: crypto.randomUUID() }]}><HistoryControls /><Routes>
+    <Route path="/" element={<Library />} /><Route path="/upload" element={<Upload />} />
+  </Routes></MemoryRouter>);
+  const search = await screen.findByRole("textbox", { name: "Search book titles" });
+  fireEvent.change(search, { target: { value: "Deep" } });
+  fireEvent.click(screen.getByRole("link", { name: "Upload another replacement" }));
+  await waitFor(() => expect(screen.getByLabelText("Minimum citations per book:")).toHaveValue(0));
+  selectFile();
+  fireEvent.click(await screen.findByRole("button", { name: "Load Library" }));
+  await screen.findByRole("alert");
+  fireEvent.click(screen.getByRole("button", { name: "Browser Back" }));
+  expect(await screen.findByRole("textbox", { name: "Search book titles" })).toHaveValue("Deep");
+  expect(screen.getByRole("link", { name: "Deep Work" })).toBeInTheDocument();
+  expect(getBooks).toHaveBeenCalledTimes(1);
+  vi.restoreAllMocks();
 });

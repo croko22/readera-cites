@@ -26,7 +26,7 @@ import {
 } from "../components/ui/dropdown-menu";
 import { citationMatches, getCitationMatch } from "../lib/citationSearch";
 import { highlightText } from "../lib/libraryFilters";
-import { readNavigationBooks } from "../hooks/useLibraryNavigation";
+import { isLibraryContextCurrent, readNavigationBooks } from "../hooks/useLibraryNavigation";
 import { getBooks } from "../lib/booksStorage";
 import { copyTextToClipboard } from "../lib/clipboard";
 import {
@@ -116,15 +116,17 @@ export const Book = () => {
   const [sortKey, setSortKey] = useState("page-asc");
   const [loading, setLoading] = useState(true);
   const location = useLocation();
-  const route = location.state || EMPTY_ROUTE;
+  const routeState = location.state || EMPTY_ROUTE;
+  const route = routeState.libraryContext && !isLibraryContextCurrent(routeState.libraryContext)
+    ? EMPTY_ROUTE : routeState;
   const [searchText, setSearchText] = useState(route.citationQuery || "");
   const [selectedIndex, setSelectedIndex] = useState(route.citationIndex ?? null);
   const [selectedColor, setSelectedColor] = useState(ALL_COLORS_FILTER);
 
   const { id } = useParams();
   const navigate = useNavigate();
-  const routeBook = route.book || (route.data ? route : null);
-  const [Book, setBook] = useState(routeBook?.data?.doc_md5 === id ? routeBook : null);
+  // Router state is a navigation hint, never the source of stored book content.
+  const [Book, setBook] = useState(null);
   const [allBooks, setAllBooks] = useState(null);
 
   // A direct visit reads storage once; library navigation reuses its collection.
@@ -134,8 +136,7 @@ export const Book = () => {
       const books = readNavigationBooks(route.libraryContext?.libraryKey) || await getBooks();
       if (cancelled) return;
       setAllBooks(books || []);
-      const found = routeBook?.data?.doc_md5 === id
-        ? routeBook : books?.find((b) => b?.data?.doc_md5 === id);
+      const found = books?.find((b) => b?.data?.doc_md5 === id);
       if (!found) {
         navigate("/upload", { replace: true });
         return;
@@ -145,7 +146,7 @@ export const Book = () => {
     };
     void load();
     return () => { cancelled = true; };
-  }, [id, navigate, routeBook, route.libraryContext?.libraryKey]);
+  }, [id, navigate, route.libraryContext?.libraryKey]);
 
   useEffect(() => { window.scrollTo(0, 0); }, [id]);
 
@@ -505,7 +506,7 @@ export const Book = () => {
           {prevBook ? (
             <Link
               to={`/book/${prevBook.data.doc_md5}`}
-              state={{ book: prevBook, libraryContext: route.libraryContext }}
+              state={{ libraryContext: route.libraryContext }}
               onClick={() => window.scrollTo(0, 0)}
               className="flex items-center gap-2 text-muted-foreground hover:text-primary transition-colors duration-200 group max-w-[45%]"
             >
@@ -520,7 +521,7 @@ export const Book = () => {
           {nextBook ? (
             <Link
               to={`/book/${nextBook.data.doc_md5}`}
-              state={{ book: nextBook, libraryContext: route.libraryContext }}
+              state={{ libraryContext: route.libraryContext }}
               onClick={() => window.scrollTo(0, 0)}
               className="flex items-center gap-2 text-muted-foreground hover:text-primary transition-colors duration-200 group max-w-[45%] justify-end text-right"
             >

@@ -2,6 +2,7 @@ import { useState, useMemo, useRef, useCallback, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { FaUpload, FaEye, FaFileImport, FaCheckCircle } from "react-icons/fa";
 import Toastify from "toastify-js";
+import { invalidateLibraryNavigation } from "../hooks/useLibraryNavigation";
 import { setBooks, getSettings } from "../lib/booksStorage";
 import { getBookTitle } from "../lib/readeraVocab";
 import { isSupportedFile, extractBooks, filterBooksWithCitations } from "../lib/readEraIntake";
@@ -174,6 +175,7 @@ export const Upload = () => {
     const persist = async () => {
       try {
         await setBooks(filteredBooks);
+        invalidateLibraryNavigation();
         if (!mountedRef.current) return;
         setOperation("saved");
         showToast("Library loaded successfully!");

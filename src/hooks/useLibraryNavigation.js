@@ -3,30 +3,48 @@ import { useLocation } from "react-router-dom";
 
 // Session-only, keyed by history entry: fresh visits never inherit old filters.
 const contexts = new Map();
-const collections = new Map();
-export const readLibraryContext = (key) => contexts.get(key);
-export const readNavigationBooks = (key) => collections.get(key);
+let libraryRevision = 0;
+let currentBooks = null;
+
+export const isLibraryContextCurrent = (context) =>
+  context && (context.libraryRevision ?? 0) === libraryRevision;
+
+// The keyed snapshot may be newer than the state attached to a UI Back link.
+export const readLibraryContext = (key, routeContext) => {
+  const context = contexts.get(key) || routeContext;
+  return isLibraryContextCurrent(context) ? context : undefined;
+};
+export const readNavigationBooks = (key) =>
+  isLibraryContextCurrent(contexts.get(key)) ? currentBooks : null;
+
+// Call only after replacement persistence succeeds, even if Upload unmounted.
+export function invalidateLibraryNavigation() {
+  libraryRevision += 1;
+  currentBooks = null;
+  contexts.clear();
+}
 
 export function useLibraryNavigation(filters, ready, books, viewState = {}) {
   const location = useLocation();
-  const initial = useRef(location.state?.libraryContext || contexts.get(location.key));
+  const initial = useRef(readLibraryContext(location.key, location.state?.libraryContext));
+  const revision = useRef(libraryRevision);
   const latest = useRef(filters);
   latest.current = filters;
   const remember = (extras = {}) => {
+    if (revision.current !== libraryRevision) return undefined;
     const context = {
       ...initial.current, ...contexts.get(location.key), ...viewState, ...extras, filters: latest.current,
-      scrollY: window.scrollY, libraryKey: location.key,
+      scrollY: window.scrollY, libraryKey: location.key, libraryRevision,
       focusLabel: document.activeElement?.getAttribute("aria-label"),
       focusKey: document.activeElement?.dataset?.libraryFocus,
       focusHref: document.activeElement?.getAttribute("href"),
     };
     contexts.set(location.key, context);
-    if (books) collections.set(location.key, books);
+    if (books) currentBooks = books;
     // Bound retained history without putting large book collections in history.state.
     if (contexts.size > 40) {
       const oldest = contexts.keys().next().value;
       contexts.delete(oldest);
-      collections.delete(oldest);
     }
     return context;
   };

@@ -384,7 +384,7 @@ const LibraryBooks = ({ books, limit, onMore, onReset }) => {
 
 export const Library = () => {
   const location = useLocation();
-  const [initialContext] = useState(() => location.state?.libraryContext || readLibraryContext(location.key));
+  const [initialContext] = useState(() => readLibraryContext(location.key, location.state?.libraryContext));
   const [Books, setBooks] = useState(() => initialContext && readNavigationBooks(initialContext.libraryKey) || null);
   const [loading, setLoading] = useState(!Books);
 
@@ -435,7 +435,6 @@ export const Library = () => {
   const navigateToBook = useCallback(
     (md5, match = {}) => navigate(`/book/${md5}`, {
       state: {
-        book: Books?.find((book) => book.data.doc_md5 === md5),
         libraryContext: remember(), ...match,
       },
     }),
@@ -486,7 +485,7 @@ export const Library = () => {
     }}>
       <section className="mb-3 flex items-center justify-between gap-3">
         <h1 className="text-lg font-semibold tracking-tight text-foreground sm:text-xl">{mode.title}</h1>
-        <span className="shrink-0 text-sm text-muted-foreground">{Books.length} books</span>
+        <span className="shrink-0 text-sm text-muted-foreground">{Books.length} book{Books.length === 1 ? "" : "s"}</span>
       </section>
 
       {/* One persistent search field: changing modes keeps the field, query, and focus. */}
