@@ -14,6 +14,8 @@ it("keeps long-title navigation separate from a touch-sized details disclosure",
     <Route path="/book/b1" element={<h1>Book destination</h1>} />
   </Routes></MemoryRouter>);
   const link = screen.getByRole("link", { name: title });
+  expect(screen.getByText(author)).toBeInTheDocument();
+  expect(screen.getByText(title)).toHaveClass("line-clamp-2");
   expect(link.closest("button")).toBeNull();
   expect(screen.getByText(title)).toHaveClass("[overflow-wrap:anywhere]");
   const details = screen.getByRole("button", { name: `Book details for ${title}` });

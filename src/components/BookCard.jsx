@@ -16,23 +16,25 @@ export const BookCard = ({ libro, bookKey }) => {
   return (
     <AccordionItem
       value={bookKey.toString()}
-      className="panel motion-lift mb-4 overflow-hidden rounded-xl border-0"
+      className="overflow-hidden rounded-lg border border-border bg-card"
     >
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded-t-xl border-b border-border bg-card px-4 py-3">
-          <div className="flex min-w-0 flex-col items-start gap-2 sm:flex-row sm:justify-between">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 bg-card px-3 py-2">
+          <div className="flex min-w-0 items-center justify-between gap-2">
             <Link
+              aria-label={title}
               to={`/book/${libro.data.doc_md5}`}
               state={libro}
               className="min-w-0 text-foreground no-underline transition-colors hover:text-primary"
             >
-              <h5 className="mb-0 flex flex-wrap items-center gap-2 text-lg font-semibold tracking-tight text-foreground sm:text-xl">
-                <span className="min-w-0 [overflow-wrap:anywhere]">{title}</span>
+              <h5 className="mb-0 flex flex-wrap items-center gap-2 text-base font-semibold leading-snug tracking-tight text-foreground">
+                <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{title}</span>
                 {libro.data.doc_favorites_time !== 0 && (
                   <Badge className="border border-primary bg-primary text-primary-foreground">Fav</Badge>
                 )}
               </h5>
+              <p className="mt-0.5 truncate text-sm text-muted-foreground">{getBookAuthor(libro)}</p>
             </Link>
-            <span className="shrink-0 whitespace-nowrap rounded-full border border-border bg-secondary px-3 py-1 text-sm font-semibold text-secondary-foreground">
+            <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">
               {libro.citations.length} quotes
             </span>
           </div>
@@ -44,9 +46,6 @@ export const BookCard = ({ libro, bookKey }) => {
 
       <AccordionContent className="bg-secondary/40 px-4 py-3">
         <p className="mb-2 flex min-w-0 flex-col gap-2 text-sm text-secondary-foreground sm:flex-row sm:justify-between">
-          <span className="min-w-0 [overflow-wrap:anywhere]">
-            <b className="text-foreground">Author:</b> {getBookAuthor(libro)}
-          </span>
           <span className="shrink-0">
             Rating:{" "}
             {libro.data.doc_rating > 0

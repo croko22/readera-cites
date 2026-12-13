@@ -39,9 +39,9 @@ import {
   getBookLastReadTime,
 } from "../lib/readeraVocab";
 import { getCitationMatch } from "../lib/citationSearch";
-import { readLibraryContext, useLibraryNavigation } from "../hooks/useLibraryNavigation";
+import { readLibraryContext, readNavigationBooks, useLibraryNavigation } from "../hooks/useLibraryNavigation";
 import { useLibraryFilters } from "../hooks/useLibraryFilters";
-import { buildCitationTimeline, getTimelinePeriodKey } from "../lib/timelineModel";
+import { countCurrentWeekHighlights } from "../lib/timelineModel";
 
 const SORT_MODES = [
   {
@@ -72,12 +72,12 @@ const MODE_HEADERS = {
   },
 };
 
-const MIN_SKELETON_MS = 300;
+const PAGE_SIZE = 40;
 
 const BTN_CLASS =
-  "motion-lift gap-2 font-semibold border-border text-secondary-foreground hover:bg-secondary/80 hover:border-ring/50 transition-colors duration-200";
+  "min-h-11 gap-1.5 font-semibold border-border text-secondary-foreground hover:bg-secondary/80 hover:border-ring/50 transition-colors duration-200";
 const BTN_ACTIVE_CLASS =
-  "motion-lift gap-2 border-primary bg-primary/15 font-semibold text-primary hover:bg-primary/20 transition-colors duration-200";
+  "min-h-11 gap-1.5 border-primary bg-primary/15 font-semibold text-primary hover:bg-primary/20 transition-colors duration-200";
 const SELECT_TRIGGER_CLASS =
   "h-11 gap-2 bg-secondary font-semibold border-border text-secondary-foreground hover:bg-secondary/80 hover:border-ring/50 transition-colors duration-200";
 
@@ -94,6 +94,12 @@ function highlightText(text, query) {
       part
     ),
   );
+}
+
+function closeDisclosure(event) {
+  if (event.key !== "Escape") return;
+  event.currentTarget.open = false;
+  event.currentTarget.querySelector("summary")?.focus();
 }
 
 const FilterToolbar = ({ filters, onExport }) => {
@@ -118,11 +124,12 @@ const FilterToolbar = ({ filters, onExport }) => {
 
   return (
     <TooltipProvider>
-      <div className="my-5 flex flex-wrap items-center gap-3">
+      <div className="my-3 flex flex-wrap items-center gap-2">
         <Button
           variant="outline"
-          size="default"
+          size="sm"
           onClick={toggleFavs}
+          aria-pressed={favoritesOnly}
           className={favoritesOnly ? BTN_ACTIVE_CLASS : BTN_CLASS}
         >
           {favoritesOnly ? <FaStar className="text-primary" /> : <FaRegStar />} Favorites
@@ -136,8 +143,9 @@ const FilterToolbar = ({ filters, onExport }) => {
             <Button
               key={mode.key}
               variant="outline"
-              size="default"
+              size="sm"
               onClick={() => toggleSort(mode.key)}
+              aria-pressed={Boolean(isActive)}
               className={isActive ? BTN_ACTIVE_CLASS : BTN_CLASS}
             >
               <Icon className="h-4 w-4" /> {mode.label}
@@ -148,80 +156,87 @@ const FilterToolbar = ({ filters, onExport }) => {
           );
         })}
 
-        <Select value={dateRange} onValueChange={setDateRange}>
-          <SelectTrigger className={SELECT_TRIGGER_CLASS + " w-36"}>
-            <SelectValue placeholder="Date range" />
-          </SelectTrigger>
-          <SelectContent>
-            {DATE_RANGES.map((opt) => (
-              <SelectItem key={opt.value} value={opt.value}>
-                {opt.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-
-        {authors.length > 0 && (
-          <div className="relative">
-            <Select value={authorFilter} onValueChange={setAuthorFilter}>
-              <SelectTrigger className={SELECT_TRIGGER_CLASS + " w-48"}>
-                <SelectValue placeholder="Author" />
+        <details className="relative" onKeyDown={closeDisclosure}>
+          <summary className="flex min-h-11 cursor-pointer items-center rounded-md border border-border px-3 text-sm font-semibold focus-visible:outline focus-visible:outline-ring">
+            Filters{hasActiveFilters ? " · active" : ""}
+          </summary>
+          <div className="absolute left-0 z-30 mt-1 flex w-64 flex-col gap-3 rounded-lg border border-border bg-card p-3 shadow-lg">
+            <Select value={dateRange} onValueChange={setDateRange}>
+              <SelectTrigger aria-label="Date range" className={SELECT_TRIGGER_CLASS + " w-full"}>
+                <SelectValue placeholder="Date range" />
               </SelectTrigger>
               <SelectContent>
-                <div className="sticky top-0 z-10 bg-card px-2 pb-2">
-                  <div className="relative">
-                    <SearchIcon className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                    <input
-                      placeholder="Search authors..."
-                      value={authorSearch}
-                      onChange={(e) => setAuthorSearch(e.target.value)}
-                      onClick={(e) => e.stopPropagation()}
-                      onKeyDown={(e) => {
-                        if (e.key === "Escape") setAuthorSearch("");
-                      }}
-                      aria-label="Filter authors"
-                      className="h-11 w-full rounded-md border border-border bg-secondary pl-8 pr-2 text-xs text-secondary-foreground placeholder:text-muted-foreground focus:border-ring focus:outline-none"
-                    />
-                  </div>
-                </div>
-                <div className="max-h-48 overflow-y-auto">
-                  <SelectItem value="all">All authors</SelectItem>
-                  {filteredAuthors.map((author) => (
-                    <SelectItem key={author} value={author}>
-                      {author}
-                    </SelectItem>
-                  ))}
-                  {filteredAuthors.length === 0 && (
-                    <p className="px-3 py-2 text-xs text-muted-foreground">
-                      No authors match
-                    </p>
-                  )}
-                </div>
+                {DATE_RANGES.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
-          </div>
-        )}
 
-        <div className="relative">
-          <input
-            type="number"
-            min="0"
-            placeholder="Min citations"
-            value={minCitations}
-            onChange={(e) => setMinCitations(e.target.value)}
-            aria-label="Minimum citations"
-            className="h-11 w-32 rounded-lg border border-border bg-secondary px-3 py-2 text-sm text-secondary-foreground placeholder:text-muted-foreground transition-all duration-300 [appearance:textfield] focus:border-ring focus:bg-secondary focus:outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-          />
-        </div>
+            {authors.length > 0 && (
+              <div className="relative">
+                <Select value={authorFilter} onValueChange={setAuthorFilter}>
+                  <SelectTrigger aria-label="Author" className={SELECT_TRIGGER_CLASS + " w-full"}>
+                    <SelectValue placeholder="Author" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <div className="sticky top-0 z-10 bg-card px-2 pb-2">
+                      <div className="relative">
+                        <SearchIcon className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                        <input
+                          placeholder="Search authors..."
+                          value={authorSearch}
+                          onChange={(e) => setAuthorSearch(e.target.value)}
+                          onClick={(e) => e.stopPropagation()}
+                          onKeyDown={(e) => {
+                            if (e.key === "Escape") setAuthorSearch("");
+                          }}
+                          aria-label="Filter authors"
+                          className="h-11 w-full rounded-md border border-border bg-secondary pl-8 pr-2 text-xs text-secondary-foreground placeholder:text-muted-foreground focus:border-ring focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                    <div className="max-h-48 overflow-y-auto">
+                      <SelectItem value="all">All authors</SelectItem>
+                      {filteredAuthors.map((author) => (
+                        <SelectItem key={author} value={author}>
+                          {author}
+                        </SelectItem>
+                      ))}
+                      {filteredAuthors.length === 0 && (
+                        <p className="px-3 py-2 text-xs text-muted-foreground">
+                          No authors match
+                        </p>
+                      )}
+                    </div>
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+
+            <div className="relative">
+              <input
+                type="number"
+                min="0"
+                placeholder="Min citations"
+                value={minCitations}
+                onChange={(e) => setMinCitations(e.target.value)}
+                aria-label="Minimum citations"
+                className="h-11 w-32 rounded-lg border border-border bg-secondary px-3 py-2 text-sm text-secondary-foreground placeholder:text-muted-foreground transition-all duration-300 [appearance:textfield] focus:border-ring focus:bg-secondary focus:outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+              />
+            </div>
+          </div>
+        </details>
 
         {favoritesOnly || sortState || hasActiveFilters ? (
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
                 variant="outline"
-                size="default"
+                size="sm"
                 onClick={restoreChanges}
-                className="gap-2 border-red-500/30 font-semibold text-red-400 transition-all duration-300 hover:border-red-500/50 hover:bg-red-500/10"
+                className="min-h-11 gap-2 border-red-500/30 font-semibold text-red-400 transition-all duration-300 hover:border-red-500/50 hover:bg-red-500/10"
               >
                 <FaTimes /> Reset
               </Button>
@@ -235,28 +250,27 @@ const FilterToolbar = ({ filters, onExport }) => {
         ) : null}
 
         {onExport ? (
-          <Tooltip>
-            <TooltipTrigger asChild>
+          <details className="relative ml-auto" onKeyDown={closeDisclosure}>
+            <summary className="flex min-h-11 cursor-pointer items-center rounded-md border border-border px-3 text-sm font-semibold focus-visible:outline focus-visible:outline-ring">Library actions</summary>
+            <div className="absolute right-0 z-30 mt-1 w-64 rounded-lg border border-border bg-card p-3 shadow-lg">
               <Button
                 variant="outline"
-                size="default"
+                size="sm"
                 onClick={onExport}
                 className={`${BTN_CLASS} h-auto min-h-11 max-w-full whitespace-normal py-2 text-left`}
               >
-                <FileJson className="h-4 w-4" /> Download complete library JSON
+                <FileJson className="h-4 w-4 shrink-0" /> Download complete library analysis JSON
               </Button>
-            </TooltipTrigger>
-            <TooltipContent className="border-border bg-card text-foreground">
-              <p>Download all books and citations, including those hidden by filters.</p>
-            </TooltipContent>
-          </Tooltip>
+              <p className="mt-2 text-xs text-muted-foreground">All books and citations, including those hidden by filters. For analysis only; not a restorable backup.</p>
+            </div>
+          </details>
         ) : null}
       </div>
     </TooltipProvider>
   );
 };
 
-const CitationResults = ({ results, searchText, onOpenBook, onClear }) => {
+const CitationResults = ({ results, limit, onMore, searchText, onOpenBook, onClear }) => {
   if (results.length === 0) {
     return (
       <EmptyState
@@ -277,7 +291,7 @@ const CitationResults = ({ results, searchText, onOpenBook, onClear }) => {
         </p>
       </div>
       <div className="space-y-4">
-        {results.map(({ book, matches }) => (
+        {results.slice(0, limit).map(({ book, matches }) => (
           <div
             key={book.data.doc_md5}
             className="panel motion-lift overflow-hidden rounded-xl border-border"
@@ -303,8 +317,9 @@ const CitationResults = ({ results, searchText, onOpenBook, onClear }) => {
               )}
             </button>
             <div className="space-y-2 bg-secondary/30 px-4 py-2">
-              {matches.slice(0, 3).map((cite, idx) => (
-                <button
+              {matches.slice(0, 3).map((cite, idx) => {
+                const match = getCitationMatch(cite, searchText);
+                return <button
                   type="button"
                   key={idx}
                   data-library-focus={`citation:${book.data.doc_md5}:${book.citations.indexOf(cite)}`}
@@ -313,21 +328,22 @@ const CitationResults = ({ results, searchText, onOpenBook, onClear }) => {
                   })}
                   className="block w-full rounded-lg border border-border bg-card px-3 py-2 text-left text-sm text-muted-foreground hover:border-ring focus-visible:outline focus-visible:outline-ring"
                 >
-                  <span className="text-xs text-primary">{getCitationMatch(cite, searchText).field}</span>
+                  <span className="text-xs text-primary">{match.field}</span>
                   <p className="line-clamp-2">
-                    {highlightText(getCitationMatch(cite, searchText).text, searchText.trim())}
+                    {highlightText(match.text, searchText.trim())}
                   </p>
                   {cite.note_page != null && (
                     <span className="mt-1 inline-block text-xs text-muted-foreground">
                       Page {cite.note_page}
                     </span>
                   )}
-                </button>
-              ))}
+                </button>;
+              })}
               {matches.length > 3 && (
                 <button
+                  data-library-focus={`all:${book.data.doc_md5}`}
                   onClick={() => onOpenBook(book.data.doc_md5, { citationQuery: searchText })}
-                  className="cursor-pointer py-1 text-xs text-primary transition-colors hover:text-primary"
+                  className="min-h-11 cursor-pointer py-1 text-sm text-primary transition-colors hover:text-primary"
                 >
                   View all {matches.length} matches...
                 </button>
@@ -336,11 +352,12 @@ const CitationResults = ({ results, searchText, onOpenBook, onClear }) => {
           </div>
         ))}
       </div>
+      {results.length > limit && <Button variant="outline" className="mt-3 min-h-11" onClick={onMore}>Show more matching books</Button>}
     </>
   );
 };
 
-const LibraryBooks = ({ books, onReset }) => {
+const LibraryBooks = ({ books, limit, onMore, onReset }) => {
   if (books && books.length === 0) {
     return (
       <EmptyState
@@ -354,30 +371,29 @@ const LibraryBooks = ({ books, onReset }) => {
   }
 
   return (
-    <Accordion type="single" collapsible className="space-y-2">
-      {books?.map((libro, index) => (
-        <div
-          key={index}
-          className="animate-fade-in-up"
-          style={{ animationDelay: `${Math.min(index * 30, 300)}ms` }}
-        >
-          <BookCard libro={libro} bookKey={index} />
-        </div>
-      ))}
-    </Accordion>
+    <>
+      <Accordion type="single" collapsible className="space-y-2">
+        {books?.slice(0, limit).map((libro) => (
+          <BookCard key={libro.data.doc_md5} libro={libro} bookKey={libro.data.doc_md5} />
+        ))}
+      </Accordion>
+      {books?.length > limit && <Button variant="outline" className="mt-3 min-h-11" onClick={onMore}>Show more books</Button>}
+    </>
   );
 };
 
 export const Library = () => {
-  const [Books, setBooks] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const location = useLocation();
+  const [initialContext] = useState(() => location.state?.libraryContext || readLibraryContext(location.key));
+  const [Books, setBooks] = useState(() => initialContext && readNavigationBooks(initialContext.libraryKey) || null);
+  const [loading, setLoading] = useState(!Books);
 
   const navigate = useNavigate();
 
   // ── Data loading ──
   useEffect(() => {
     let cancelled = false;
-    const start = Date.now();
+    if (Books) return;
     const load = async () => {
       const stored = await getBooks();
       if (cancelled) return;
@@ -385,10 +401,6 @@ export const Library = () => {
         navigate("/upload");
         return;
       }
-      const elapsed = Date.now() - start;
-      const remaining = MIN_SKELETON_MS - elapsed;
-      if (remaining > 0) await new Promise((r) => setTimeout(r, remaining));
-      if (cancelled) return;
       setBooks(stored);
       setLoading(false);
     };
@@ -399,10 +411,17 @@ export const Library = () => {
   }, [navigate]);
 
   // ── Filter state + derivations (encapsulated in hook) ──
-  const location = useLocation();
-  const initialContext = location.state?.libraryContext || readLibraryContext(location.key);
   const filters = useLibraryFilters(Books, initialContext?.filters);
-  const { remember } = useLibraryNavigation(filters.state, !loading, Books);
+  const queryKey = JSON.stringify(filters.state);
+  const [limits, setLimits] = useState(() => ({
+    queryKey, titleLimit: initialContext?.titleLimit || PAGE_SIZE,
+    citationLimit: initialContext?.citationLimit || PAGE_SIZE,
+  }));
+  // Reset for new filters, not for storage resolving on a restored visit.
+  if (limits.queryKey !== queryKey) setLimits({ queryKey, titleLimit: PAGE_SIZE, citationLimit: PAGE_SIZE });
+  const { remember } = useLibraryNavigation(filters.state, !loading, Books, {
+    titleLimit: limits.titleLimit, citationLimit: limits.citationLimit,
+  });
   const {
     searchText,
     searchMode,
@@ -425,22 +444,13 @@ export const Library = () => {
 
   const lastReadBook = useMemo(() => {
     if (!Array.isArray(Books) || Books.length === 0) return null;
-    const latest = [...Books].sort(
-      (a, b) => getBookLastReadTime(b) - getBookLastReadTime(a)
-    )[0];
+    const latest = Books.reduce((current, book) =>
+      getBookLastReadTime(book) > getBookLastReadTime(current) ? book : current
+    );
     return getBookLastReadTime(latest) > 0 ? latest : null;
   }, [Books]);
 
-  const thisWeekCount = useMemo(() => {
-    if (!Array.isArray(Books) || Books.length === 0) return 0;
-    const currentWeekKey = getTimelinePeriodKey(Date.now(), {
-      granularity: "week",
-    });
-    const group = buildCitationTimeline(Books, { granularity: "week" }).find(
-      (item) => item.key === currentWeekKey
-    );
-    return group?.count ?? 0;
-  }, [Books]);
+  const thisWeekCount = useMemo(() => countCurrentWeekHighlights(Books), [Books]);
 
   const handleExportLibrary = useCallback(() => {
     const json = JSON.stringify(buildLibraryJson(Books), null, 2);
@@ -450,7 +460,7 @@ export const Library = () => {
   // ── Loading state ──
   if (loading || !Books) {
     return (
-      <div className="container mx-auto mb-10 mt-7 px-4">
+      <div className="container mx-auto mb-10 mt-3 px-4">
         <div className="panel mb-4 h-12 w-full animate-pulse rounded-xl" />
         <div className="my-5 flex flex-wrap gap-3">
           {Array.from({ length: 3 }).map((_, i) => (
@@ -466,7 +476,7 @@ export const Library = () => {
   const hasCitationQuery = searchMode === "citations" && searchText.trim() !== "";
 
   return (
-    <div className="container mx-auto mb-10 mt-7 px-4" onClickCapture={(event) => {
+    <div className="container mx-auto mb-10 mt-3 px-4" onClickCapture={(event) => {
       const link = event.target.closest("a[href]");
       if (link?.getAttribute("href")?.startsWith("/book/") &&
           !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && event.button === 0) {
@@ -474,27 +484,9 @@ export const Library = () => {
         navigateToBook(decodeURIComponent(link.getAttribute("href").slice(6)));
       }
     }}>
-      <section className="panel mb-5 rounded-2xl border-border px-4 py-4 sm:px-6 sm:py-5">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-muted-foreground">
-              {mode.eyebrow}
-            </p>
-            <h1 className="mt-1 text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
-              {mode.title}
-            </h1>
-          </div>
-          {searchMode === "title" ? (
-            <div className="flex items-center gap-2 rounded-lg border border-border bg-secondary px-3 py-2">
-              <span className="text-xs uppercase tracking-[0.14em] text-muted-foreground">
-                Books
-              </span>
-              <span className="text-lg font-semibold text-primary">{Books.length}</span>
-            </div>
-          ) : mode.description ? (
-            <p className="max-w-sm text-sm text-muted-foreground">{mode.description}</p>
-          ) : null}
-        </div>
+      <section className="mb-3 flex items-center justify-between gap-3">
+        <h1 className="text-lg font-semibold tracking-tight text-foreground sm:text-xl">{mode.title}</h1>
+        <span className="shrink-0 text-sm text-muted-foreground">{Books.length} books</span>
       </section>
 
       {/* One persistent search field: changing modes keeps the field, query, and focus. */}
@@ -513,6 +505,8 @@ export const Library = () => {
         hasCitationQuery ? (
           <CitationResults
             results={citationResults ?? []}
+            limit={limits.citationLimit}
+            onMore={() => setLimits(previous => ({ ...previous, citationLimit: previous.citationLimit + PAGE_SIZE }))}
             searchText={searchText}
             onOpenBook={navigateToBook}
             onClear={() => setSearchText("")}
@@ -536,7 +530,9 @@ export const Library = () => {
       ) : (
         <>
           <FilterToolbar filters={filters} onExport={handleExportLibrary} />
-          <LibraryBooks books={filteredBooks} onReset={restoreChanges} />
+          <LibraryBooks books={filteredBooks} limit={limits.titleLimit}
+            onMore={() => setLimits(previous => ({ ...previous, titleLimit: previous.titleLimit + PAGE_SIZE }))}
+            onReset={restoreChanges} />
         </>
       )}
     </div>

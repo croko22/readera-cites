@@ -50,18 +50,20 @@ export function useLibraryFilters(books, initialState) {
     [authors, authorSearch],
   );
 
+  // Non-title queries must not invalidate the filtered input to Insights.
+  const titleQuery = searchMode === "title" ? searchText : "";
   const filteredBooks = useMemo(() => {
     if (!books) return null;
     return applyLibraryFilters(books, {
       searchMode,
-      searchText,
+      searchText: titleQuery,
       dateRange,
       authorFilter,
       minCitations,
       favoritesOnly,
       sortState,
     });
-  }, [books, searchText, searchMode, dateRange, authorFilter, minCitations, favoritesOnly, sortState]);
+  }, [books, titleQuery, searchMode, dateRange, authorFilter, minCitations, favoritesOnly, sortState]);
 
   const citationResults = useMemo(() => {
     if (searchMode !== "citations" || !searchText.trim() || !filteredBooks) return null;

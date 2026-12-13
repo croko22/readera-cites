@@ -1,4 +1,4 @@
-import { buildCitationTimeline, getTimelinePeriodKey } from "./timelineModel";
+import { buildCitationTimeline, getTimelinePeriodKey, countCurrentWeekHighlights } from "./timelineModel";
 
 const NOW = Date.UTC(2026, 10, 13, 15, 0, 0);
 
@@ -12,6 +12,26 @@ function book(title, citations) {
 function labels(groups) {
   return groups.map((group) => group.label);
 }
+
+it("counts the local Monday week without preparing timeline entries and excludes invalid dates", () => {
+  const now = new Date(2026, 2, 11, 12).getTime();
+  const data = [book("Local", [
+    { note_timestamp: new Date(2026, 2, 9).getTime() },
+    { note_timestamp: String(new Date(2026, 2, 15, 23, 59).getTime()) },
+    { note_timestamp: new Date(2026, 2, 8, 23, 59).getTime() },
+    { note_timestamp: new Date(2026, 2, 16).getTime() },
+    ...[null, 0, -1, "bad", Infinity].map(note_timestamp => ({ note_timestamp })),
+  ])];
+  const weekKey = getTimelinePeriodKey(now, { granularity: "week" });
+  const expected = buildCitationTimeline(data, { granularity: "week", now }).find(g => g.key === weekKey).count;
+  expect(countCurrentWeekHighlights(data, { now })).toBe(expected);
+  expect(expected).toBe(2);
+  expect(countCurrentWeekHighlights(null, { now })).toBe(0);
+  expect(countCurrentWeekHighlights([{
+    citations: [{ note_timestamp: now }],
+    get data() { throw new Error("Count must not prepare book metadata"); },
+  }], { now })).toBe(1);
+});
 
 describe("buildCitationTimeline", () => {
   it("groups by local day and uses relative labels only for today and yesterday", () => {

@@ -8,6 +8,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Routes, Route, useNavigate } from "react-router-dom";
 import { Book } from "./Book";
 import { Library } from "./Library";
+import { useLibraryFilters } from "../hooks/useLibraryFilters";
 import { getBooks } from "../lib/booksStorage";
 import { downloadFile } from "../lib/exportUtils";
 
@@ -66,13 +67,103 @@ it("names complete-library export and retains all books despite an active title 
   const search = await screen.findByRole("textbox", { name: "Search book titles" });
   fireEvent.change(search, { target: { value: "Deep" } });
   expect(screen.queryByRole("link", { name: "Another Book" })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Download complete library JSON" }));
+  fireEvent.click(screen.getByText("Library actions"));
+  expect(screen.getByText(/not a restorable backup/i)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Download complete library analysis JSON" }));
   const [json, filename, mime] = downloadFile.mock.calls.at(-1);
   const exported = JSON.parse(json);
   expect(exported.totalBooks).toBe(2);
   expect(exported.books.map((entry) => entry.title)).toEqual(["Deep Work", "Another Book"]);
   expect(filename).toBe("readera-library.json");
   expect(mime).toBe("application/json");
+});
+
+it("bounds title and citation groups, expands without losing results, and resets new queries", async () => {
+  getBooks.mockResolvedValue(Array.from({ length: 85 }, (_, i) => ({
+    data: { doc_md5: `many-${i}`, doc_file_name_title: `Book ${i}`, doc_favorites_time: 0 },
+    citations: [{ note_body: "world" }],
+  })));
+  render(<MemoryRouter initialEntries={[{ pathname: "/", key: crypto.randomUUID() }]}><Library /></MemoryRouter>);
+  await screen.findByRole("link", { name: "Book 0" });
+  expect(screen.queryByRole("link", { name: "Book 40" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Show more books" }));
+  expect(screen.getByRole("link", { name: "Book 79" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Show more books" }));
+  expect(screen.getByRole("link", { name: "Book 84" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Show more books" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("radio", { name: "Citations: search all citations" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Search all citations" }), { target: { value: "world" } });
+  expect(screen.getAllByRole("button", { name: /^Open Book/ })).toHaveLength(40);
+  fireEvent.click(screen.getByRole("button", { name: "Show more matching books" }));
+  expect(screen.getAllByRole("button", { name: /^Open Book/ })).toHaveLength(80);
+  fireEvent.click(screen.getByRole("button", { name: "Show more matching books" }));
+  expect(screen.getAllByRole("button", { name: /^Open Book/ })).toHaveLength(85);
+  expect(screen.queryByRole("button", { name: "Show more matching books" })).not.toBeInTheDocument();
+  fireEvent.change(screen.getByRole("textbox", { name: "Search all citations" }), { target: { value: "worl" } });
+  expect(screen.getAllByRole("button", { name: /^Open Book/ })).toHaveLength(40);
+});
+
+it("retains Insights book identity while typing and still applies secondary filters", () => {
+  const seen = [];
+  const Probe = () => {
+    const filters = useLibraryFilters(books, { searchMode: "insights" });
+    seen.push(filters.filteredBooks);
+    return <><button onClick={() => filters.setSearchText("world")}>Type</button><button onClick={() => filters.setMinCitations("2")}>Minimum</button></>;
+  };
+  render(<Probe />);
+  fireEvent.click(screen.getByText("Type"));
+  expect(seen.at(-1)).toBe(seen[0]);
+  fireEvent.click(screen.getByText("Minimum"));
+  expect(seen.at(-1)).toEqual([]);
+});
+
+it("renders immediately after storage resolves without a loading floor", async () => {
+  vi.useFakeTimers();
+  try {
+    getBooks.mockResolvedValue(books);
+    const { act } = await import("@testing-library/react");
+    await act(async () => { render(<MemoryRouter initialEntries={[{ pathname: "/", key: crypto.randomUUID() }]}><Library /></MemoryRouter>); });
+    expect(screen.getByRole("link", { name: "Deep Work" })).toBeInTheDocument();
+  } finally { vi.useRealTimers(); }
+});
+
+it.each(["exact", "all"])("restores progressive rows and %s result focus after returning", async (target) => {
+  getBooks.mockResolvedValue(Array.from({ length: 85 }, (_, i) => ({
+    data: { doc_md5: `restore-${i}`, doc_file_name_title: `Restored ${i}`, doc_favorites_time: 0 },
+    citations: Array.from({ length: 4 }, (_, j) => ({ note_body: `world ${i}-${j}`, note_page: j })),
+  })));
+  render(<MemoryRouter initialEntries={[{ pathname: "/", key: crypto.randomUUID(), state: {
+    libraryContext: { filters: { searchMode: "citations", searchText: "world" }, citationLimit: 80, titleLimit: 80 },
+  } }]}><Routes><Route path="/" element={<Library />} /><Route path="/book/:id" element={<Book />} /></Routes></MemoryRouter>);
+  await screen.findByRole("button", { name: "Open Restored 79" });
+  expect(screen.queryByRole("button", { name: "Open Restored 80" })).not.toBeInTheDocument();
+  const key = target === "exact" ? "citation:restore-79:0" : "all:restore-79";
+  const result = document.querySelector(`[data-library-focus="${key}"]`);
+  result.focus();
+  fireEvent.click(result);
+  await screen.findByRole("heading", { name: "Restored 79" });
+  fireEvent.click(screen.getByRole("link", { name: "Back to Library" }));
+  await screen.findByRole("button", { name: "Open Restored 79" });
+  await waitFor(() => expect(document.activeElement).toHaveAttribute("data-library-focus", key));
+  expect(getBooks).toHaveBeenCalledTimes(1);
+  fireEvent.change(screen.getByRole("textbox", { name: "Search all citations" }), { target: { value: "worl" } });
+  expect(screen.queryByRole("button", { name: "Open Restored 79" })).not.toBeInTheDocument();
+});
+
+it("groups secondary filters without removing reset and returns disclosure focus on Escape", async () => {
+  getBooks.mockResolvedValue(books);
+  render(<MemoryRouter initialEntries={[{ pathname: "/", key: crypto.randomUUID() }]}><Library /></MemoryRouter>);
+  await screen.findByRole("link", { name: "Deep Work" });
+  const summary = screen.getByText("Filters");
+  expect(summary.closest("details")).not.toHaveAttribute("open");
+  fireEvent.click(summary);
+  expect(screen.getByRole("combobox", { name: "Date range" })).toBeInTheDocument();
+  fireEvent.change(screen.getByRole("spinbutton", { name: "Minimum citations" }), { target: { value: "2" } });
+  fireEvent.keyDown(summary, { key: "Escape" });
+  expect(summary.closest("details")).not.toHaveAttribute("open");
+  expect(summary).toHaveFocus();
+  fireEvent.click(screen.getByRole("button", { name: "Reset", exact: true }));
+  expect(screen.getByRole("link", { name: "Deep Work" })).toBeInTheDocument();
 });
 
 it("keeps one search field and its query when the mode changes", async () => {

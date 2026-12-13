@@ -191,6 +191,24 @@ export function getTimelinePeriodKey(timestamp, options = {}) {
   return getPeriod(toCalendarDay(parts), granularity, weekStartsOn).key;
 }
 
+/** Count only, using local Monday calendar boundaries, including DST changes. */
+export function countCurrentWeekHighlights(books, { now = Date.now() } = {}) {
+  if (!Array.isArray(books)) return 0;
+  const date = new Date(now);
+  const period = getPeriod(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()), "week", 1);
+  const day = new Date(period.start);
+  const start = new Date(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate()).getTime();
+  const end = new Date(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate() + 7).getTime();
+  let count = 0;
+  for (const book of books) {
+    for (const citation of Array.isArray(book?.citations) ? book.citations : []) {
+      const timestamp = parseTimestamp(citation?.note_timestamp);
+      if (timestamp !== null && timestamp >= start && timestamp < end) count++;
+    }
+  }
+  return count;
+}
+
 /**
  * Group every citation in the supplied books into day, week, or month
  * periods. The input is never mutated.
