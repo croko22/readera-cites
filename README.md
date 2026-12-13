@@ -56,7 +56,7 @@
 ### Large libraries
 
 - Titles and grouped citation results use a measured, variable-height window on the **document scroll**, not a separate scrolling panel. Only nearby rows (plus the focused row) are mounted, even after expansion. Resizing and opening book details remeasure row heights.
-- **Show more books** / **Show more matching books** adds 40 books at a time without discarding results. Scroll down again after each expansion. Citation groups preview three matches; **View all … matches** opens every match in that book.
+- **Show more books** / **Show more matching books** adds 40 books at a time without discarding results. Scroll down again after each expansion. Citation groups preview three matches; **View all N matches** opens every match in that book.
 - Tab and Shift+Tab move through logical neighboring rows, including offscreen rows. On book-details arrows, Up/Down moves between books and Home/End reaches the first/last currently available book. Opening a book and using browser Back or **Back to Library** restores expanded limits, details, focus and scroll. Changing filters resets incremental access and returns to the top.
 - Browser Find and assistive-technology heading lists see mounted rows only; use the app's search to search the complete library.
 
