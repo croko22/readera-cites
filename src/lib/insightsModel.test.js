@@ -3,6 +3,8 @@ import {
   buildInsightsModel,
   createSnippet,
   normalizeQuery,
+  searchInsightsBooks,
+  projectInsightsModel,
 } from "./insightsModel";
 
 function makeBook({ id, title, author, citations }) {
@@ -17,6 +19,34 @@ function makeBook({ id, title, author, citations }) {
 }
 
 describe("insightsModel", () => {
+  it("scans once and builds only requested previews, reusing them on expansion", () => {
+    const readBody = vi.fn(() => "deep work");
+    const citations = Array.from({ length: 12 }, () => ({ get note_body() { return readBody(); } }));
+    const search = searchInsightsBooks([
+      makeBook({ id: "a", title: "A", citations }),
+      makeBook({ id: "b", title: "B", citations }),
+    ], "deep");
+    expect(readBody).toHaveBeenCalledTimes(24);
+    const first = projectInsightsModel(search, 1);
+    expect(readBody).toHaveBeenCalledTimes(24);
+    const previews = first.books[0].getPreviews(5);
+    expect(previews).toHaveLength(5);
+    expect(readBody).toHaveBeenCalledTimes(29);
+    const expanded = projectInsightsModel(search, 2);
+    expect(expanded.books[0]).toBe(first.books[0]);
+    expect(expanded.books[0].getPreviews(10)[0]).toBe(previews[0]);
+    expect(readBody).toHaveBeenCalledTimes(34);
+    expect(expanded.totalMatches).toBe(24);
+    expect(expanded.books[1].matchedCitations).toHaveLength(12);
+  });
+
+  it("previews the matching note instead of an unrelated citation body", () => {
+    const model = buildInsightsModel([makeBook({ id: "a", title: "A", citations: [
+      { note_body: "An unrelated citation", note_extra: "A deep insight" },
+    ] })], "deep");
+    expect(model.books[0].matchedCitations[0].snippet).toContain("deep");
+  });
+
   it("normalizes query text", () => {
     expect(normalizeQuery("  Deep   Work\n")) .toBe("deep work");
   });

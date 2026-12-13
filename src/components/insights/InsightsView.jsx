@@ -1,13 +1,13 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   BOOK_NODE_INCREMENT,
   MAX_BOOK_NODES,
-  buildInsightsModel,
+  searchInsightsBooks,
+  projectInsightsModel,
 } from "../../lib/insightsModel";
 import { useInsightsGraph } from "../../hooks/useInsightsGraph";
 import { InsightsFallbackList } from "./InsightsFallbackList";
 import { InsightsSidePanel } from "./InsightsSidePanel";
-import { InsightsSkeleton } from "../Skeleton";
 import { GraphErrorBoundary } from "./GraphErrorBoundary";
 
 function getInitialSelection(modelBooks, selectedBookId) {
@@ -26,7 +26,7 @@ export const InsightsView = ({ books, query, loadGraph }) => {
   const normalizedQuery = String(query || "");
   const [debouncedQuery, setDebouncedQuery] = useState(normalizedQuery);
   const [selectedBookId, setSelectedBookId] = useState(null);
-  const [visibleBookCount, setVisibleBookCount] = useState(MAX_BOOK_NODES);
+  const [expansion, setExpansion] = useState(null);
   const [showListOnly, setShowListOnly] = useState(false);
 
   useEffect(() => {
@@ -36,11 +36,25 @@ export const InsightsView = ({ books, query, loadGraph }) => {
 
   const indexing = normalizedQuery !== debouncedQuery;
 
-  const model = useMemo(() => {
-      return buildInsightsModel(books || [], debouncedQuery, {
-        maxNodes: visibleBookCount,
-      });
-  }, [books, debouncedQuery, visibleBookCount]);
+  const search = useMemo(
+    () => searchInsightsBooks(books, debouncedQuery),
+    [books, debouncedQuery]
+  );
+  const visibleBookCount = expansion?.search === search ? expansion.count : MAX_BOOK_NODES;
+  const model = useMemo(
+    () => projectInsightsModel(search, visibleBookCount),
+    [search, visibleBookCount]
+  );
+  const currentSearch = useRef(search);
+  useEffect(() => { currentSearch.current = search; }, [search]);
+  const selectBook = (bookId) => {
+    if (currentSearch.current === search && model.books.some((book) => book.bookId === bookId)) {
+      setSelectedBookId(bookId);
+    }
+  };
+  const useListView = () => {
+    if (currentSearch.current === search) setShowListOnly(true);
+  };
 
   useEffect(() => {
     if (!debouncedQuery.trim() || !model.books.length) {
@@ -86,15 +100,13 @@ export const InsightsView = ({ books, query, loadGraph }) => {
       </header>
 
       <p className="sr-only" aria-live="polite">
-        {announcement}
+        {indexing ? "Updating results" : announcement}
       </p>
 
       {!debouncedQuery.trim() ? (
         <div className="panel rounded-xl border-border px-4 py-6 text-sm text-muted-foreground">
           Type a query to explore where it appears across your books.
         </div>
-      ) : indexing ? (
-        <InsightsSkeleton />
       ) : model.totalMatchedBooks === 0 ? (
         <div className="panel rounded-xl border-border px-4 py-6">
           <h3 className="text-sm font-semibold text-foreground">No matches found</h3>
@@ -124,8 +136,8 @@ export const InsightsView = ({ books, query, loadGraph }) => {
                 <GraphComponent
                   model={model}
                   selectedBookId={selectedBookId}
-                  onSelectBook={setSelectedBookId}
-                  onUseListView={() => setShowListOnly(true)}
+                  onSelectBook={selectBook}
+                  onUseListView={useListView}
                 />
               </GraphErrorBoundary>
             ) : null}
@@ -145,13 +157,14 @@ export const InsightsView = ({ books, query, loadGraph }) => {
             <InsightsFallbackList
               books={model.books}
               selectedBookId={selectedBookId}
-              onSelectBook={setSelectedBookId}
+              onSelectBook={selectBook}
               visibleCount={visibleBookCount}
               totalCount={model.totalMatchedBooks}
               onLoadMore={() =>
-                setVisibleBookCount((current) =>
-                  Math.min(current + BOOK_NODE_INCREMENT, model.totalMatchedBooks)
-                )
+                currentSearch.current === search && setExpansion({
+                  search,
+                  count: Math.min(visibleBookCount + BOOK_NODE_INCREMENT, model.totalMatchedBooks),
+                })
               }
             />
 
@@ -163,6 +176,7 @@ export const InsightsView = ({ books, query, loadGraph }) => {
           </div>
 
           <InsightsSidePanel
+            key={`${model.query}:${selectedBookId}`}
             selectedBook={selectedBook}
             query={model.query}
           />

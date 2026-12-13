@@ -32,15 +32,14 @@ export function createSnippet(text, query) {
 }
 
 function citationHasMatch(citation, query) {
-  const body = normalizeText(citation?.note_body);
-  const extra = normalizeText(citation?.note_extra);
-  return body.includes(query) || extra.includes(query);
+  return normalizeText(citation?.note_body).includes(query)
+    || normalizeText(citation?.note_extra).includes(query);
 }
 
 function citationPreview(citation, query) {
   const body = String(citation?.note_body || "").trim();
   const extra = String(citation?.note_extra || "").trim();
-  const source = body || extra;
+  const source = normalizeText(body).includes(query) ? body : extra;
   return {
     note_body: body,
     note_extra: extra,
@@ -51,44 +50,34 @@ function citationPreview(citation, query) {
   };
 }
 
-export function buildInsightsModel(books, query, options = {}) {
+// Matching retains source references; preview text is built only on demand.
+export function searchInsightsBooks(books, query) {
   const normalizedQuery = normalizeQuery(query);
-  const maxNodes = Number(options.maxNodes) > 0 ? Number(options.maxNodes) : MAX_BOOK_NODES;
-
-  const baseModel = {
-    query: normalizedQuery,
-    queryNode: normalizedQuery
-      ? { id: "query", type: "query", label: normalizedQuery, weight: 1 }
-      : null,
-    books: [],
-    nodes: [],
-    edges: [],
-    totalMatches: 0,
-    totalMatchedBooks: 0,
-    hiddenBooksCount: 0,
-    truncated: false,
-  };
-
-  if (!Array.isArray(books) || !normalizedQuery) {
-    return baseModel;
-  }
-
   const matchedBooks = [];
 
-  for (const book of books) {
+  for (const book of Array.isArray(books) && normalizedQuery ? books : []) {
     const citations = Array.isArray(book?.citations) ? book.citations : [];
     const matchedCitations = citations
-      .filter((citation) => citationHasMatch(citation, normalizedQuery))
-      .map((citation) => citationPreview(citation, normalizedQuery));
+      .filter((citation) => citationHasMatch(citation, normalizedQuery));
 
     if (matchedCitations.length === 0) continue;
 
+    const previews = [];
+    const getPreviews = (limit) => {
+      const count = Math.min(limit, matchedCitations.length);
+      for (let index = previews.length; index < count; index++) {
+        previews.push(citationPreview(matchedCitations[index], normalizedQuery));
+      }
+      return previews.slice(0, count);
+    };
     matchedBooks.push({
       bookId: book.data.doc_md5,
       title: getBookTitle(book),
       author: getBookAuthor(book),
       totalCitations: citations.length,
-      matchedCitations,
+      // Preserve the existing full-array interface for model consumers.
+      get matchedCitations() { return getPreviews(matchedCitations.length); },
+      getPreviews,
       matchCount: matchedCitations.length,
     });
   }
@@ -98,6 +87,16 @@ export function buildInsightsModel(books, query, options = {}) {
     return a.title.localeCompare(b.title);
   });
 
+  return {
+    query: normalizedQuery,
+    books: matchedBooks,
+    totalMatches: matchedBooks.reduce((sum, book) => sum + book.matchCount, 0),
+  };
+}
+
+export function projectInsightsModel(search, limit = MAX_BOOK_NODES) {
+  const maxNodes = Number(limit) > 0 ? Number(limit) : MAX_BOOK_NODES;
+  const { query: normalizedQuery, books: matchedBooks, totalMatches } = search;
   const visibleBooks = matchedBooks.slice(0, maxNodes);
   const nodes = [];
   const edges = [];
@@ -129,7 +128,6 @@ export function buildInsightsModel(books, query, options = {}) {
     });
   }
 
-  const totalMatches = matchedBooks.reduce((acc, current) => acc + current.matchCount, 0);
   const hiddenBooksCount = Math.max(matchedBooks.length - visibleBooks.length, 0);
 
   return {
@@ -145,4 +143,12 @@ export function buildInsightsModel(books, query, options = {}) {
     hiddenBooksCount,
     truncated: hiddenBooksCount > 0,
   };
+}
+
+export function buildInsightsModel(books, query, options = {}) {
+  const model = projectInsightsModel(searchInsightsBooks(books, query), options.maxNodes);
+  if (!Array.isArray(books) && model.query) {
+    model.queryNode = { id: "query", type: "query", label: model.query, weight: 1 };
+  }
+  return model;
 }

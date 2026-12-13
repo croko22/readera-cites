@@ -10,15 +10,22 @@ function formatPage(value) {
   return value == null ? "Page unavailable" : `Page ${value}`;
 }
 
+function highlightSnippet(text, query) {
+  const index = query ? text.toLowerCase().indexOf(query.toLowerCase()) : -1;
+  if (index < 0) return text;
+  return <>{text.slice(0, index)}<mark className="rounded-sm bg-primary/25 text-foreground">{text.slice(index, index + query.length)}</mark>{text.slice(index + query.length)}</>;
+}
+
 export const InsightsSidePanel = ({ selectedBook, query }) => {
   const [visibleMatches, setVisibleMatches] = useState(INITIAL_PANEL_MATCHES);
 
-  const matches = selectedBook?.matchedCitations || [];
   const shown = useMemo(
-    () => matches.slice(0, visibleMatches),
-    [matches, visibleMatches]
+    () => selectedBook?.getPreviews
+      ? selectedBook.getPreviews(visibleMatches)
+      : (selectedBook?.matchedCitations || []).slice(0, visibleMatches),
+    [selectedBook, visibleMatches]
   );
-  const remaining = Math.max(matches.length - shown.length, 0);
+  const remaining = Math.max((selectedBook?.matchCount || 0) - shown.length, 0);
   const safeQuery = String(query || "");
 
   if (!selectedBook) {
@@ -60,7 +67,7 @@ export const InsightsSidePanel = ({ selectedBook, query }) => {
             key={`${selectedBook.bookId}-${idx}`}
             className="rounded-lg border border-border bg-secondary/40 px-3 py-2"
           >
-            <p className="text-sm text-foreground">{cite.snippet || "No preview available"}</p>
+            <p className="text-sm text-foreground">{highlightSnippet(cite.snippet || "No preview available", safeQuery)}</p>
             <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
               <span>{formatPage(cite.note_page)}</span>
               <span>{formatDate(getCitationTimestamp(cite))}</span>

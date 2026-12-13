@@ -130,7 +130,7 @@ describe("InsightsView graph failure lifecycle (regression)", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Select Deep Work with 1 matches" }));
     expect(screen.getByRole("link", { name: "Open book Deep Work" })).toBeInTheDocument();
-    expect(screen.getByText("Deep work is the ability to focus")).toBeInTheDocument();
+    expect(screen.getByRole("article")).toHaveTextContent("Deep work is the ability to focus");
     expect(loadGraph).toHaveBeenCalledTimes(1);
   });
 });

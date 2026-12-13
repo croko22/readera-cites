@@ -1,5 +1,5 @@
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { InsightsView } from "./InsightsView";
 import { BOOK_NODE_INCREMENT, MAX_BOOK_NODES } from "../../lib/insightsModel";
@@ -22,6 +22,85 @@ const books = [
 ];
 
 describe("InsightsView", () => {
+  it("does not rescan or rebuild previews on book expansion or stable parent renders", async () => {
+    const readBody = vi.fn(() => "deep work");
+    const many = Array.from({ length: MAX_BOOK_NODES + 1 }, (_, i) => ({
+      data: { doc_md5: `b${i}`, doc_file_name_title: `Book ${i}` },
+      citations: Array.from({ length: 6 }, () => ({ get note_body() { return readBody(); } })),
+    }));
+    const loadGraph = vi.fn(async () => ({ default: () => null }));
+    const { rerender } = render(<MemoryRouter><InsightsView books={many} query="deep" loadGraph={loadGraph} /></MemoryRouter>);
+    await waitFor(() => expect(loadGraph).toHaveBeenCalled());
+    expect(readBody).toHaveBeenCalledTimes(many.length * 6 + 5);
+    fireEvent.click(screen.getByRole("button", { name: "Show 1 more (1 remaining)" }));
+    rerender(<MemoryRouter><InsightsView books={many} query="deep" loadGraph={loadGraph} /></MemoryRouter>);
+    expect(readBody).toHaveBeenCalledTimes(many.length * 6 + 5);
+    fireEvent.click(screen.getByRole("button", { name: "Reveal 1 more" }));
+    expect(readBody).toHaveBeenCalledTimes(many.length * 6 + 6);
+  });
+
+  it("does not acquire the graph until a nonempty search has results", async () => {
+    const loadGraph = vi.fn(async () => ({ default: () => <div>Lazy graph</div> }));
+    const { rerender } = render(<MemoryRouter><InsightsView books={books} query="" loadGraph={loadGraph} /></MemoryRouter>);
+    expect(loadGraph).not.toHaveBeenCalled();
+    rerender(<MemoryRouter><InsightsView books={books} query="missing" loadGraph={loadGraph} /></MemoryRouter>);
+    await screen.findByText("No matches found");
+    expect(loadGraph).not.toHaveBeenCalled();
+    rerender(<MemoryRouter><InsightsView books={books} query="deep" loadGraph={loadGraph} /></MemoryRouter>);
+    expect(await screen.findByText("Lazy graph")).toBeInTheDocument();
+    expect(loadGraph).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the existing results and graph mounted through debounce and ignores superseded queries", async () => {
+    vi.useFakeTimers();
+    try {
+      const loadGraph = vi.fn(async () => ({ default: () => <div>Persistent graph</div> }));
+      const { rerender } = render(<MemoryRouter><InsightsView books={books} query="deep" loadGraph={loadGraph} /></MemoryRouter>);
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      const graph = screen.getByText("Persistent graph");
+      const listButton = screen.getByRole("button", { name: /^Select Deep Work/ });
+      rerender(<MemoryRouter><InsightsView books={books} query="missing" loadGraph={loadGraph} /></MemoryRouter>);
+      expect(screen.getByRole("button", { name: /^Select Deep Work/ })).toBe(listButton);
+      expect(screen.getByText("Persistent graph")).toBe(graph);
+      await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+      rerender(<MemoryRouter><InsightsView books={books} query="focus" loadGraph={loadGraph} /></MemoryRouter>);
+      await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+      expect(screen.getByText("Query: focus")).toBeInTheDocument();
+      expect(screen.getByText("Persistent graph")).toBe(graph);
+      expect(loadGraph).toHaveBeenCalledTimes(1);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("ignores selection and list-only callbacks from an old graph model", async () => {
+    let oldProps;
+    const loadGraph = vi.fn(async () => ({ default: (props) => {
+      if (!oldProps) oldProps = props;
+      return <div>Current graph</div>;
+    } }));
+    const { rerender } = render(<MemoryRouter><InsightsView books={books} query="deep" loadGraph={loadGraph} /></MemoryRouter>);
+    await screen.findByText("Current graph");
+    rerender(<MemoryRouter><InsightsView books={books} query="focus" loadGraph={loadGraph} /></MemoryRouter>);
+    await screen.findByText("Query: focus");
+    act(() => { oldProps.onSelectBook("unknown"); oldProps.onUseListView(); });
+    expect(screen.getByText("Current graph")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open book Deep Work" })).toBeInTheDocument();
+  });
+
+  it("resets citation expansion per selection and highlights note-only matches", async () => {
+    const many = ["a", "b"].map((id) => ({ data: { doc_md5: id, doc_file_name_title: id },
+      citations: Array.from({ length: 12 }, (_, i) => ({ note_body: "Unrelated", note_extra: `deep ${id} ${i}` })),
+    }));
+    const loadGraph = vi.fn(async () => ({ default: () => null }));
+    const { container } = render(<MemoryRouter><InsightsView books={many} query="deep" loadGraph={loadGraph} /></MemoryRouter>);
+    expect(container.querySelectorAll("article")).toHaveLength(5);
+    expect(container.querySelectorAll("mark")).toHaveLength(5);
+    fireEvent.click(screen.getByRole("button", { name: "Reveal 5 more" }));
+    expect(container.querySelectorAll("article")).toHaveLength(10);
+    fireEvent.click(screen.getByRole("button", { name: "Select b with 12 matches" }));
+    expect(container.querySelectorAll("article")).toHaveLength(5);
+    await waitFor(() => expect(loadGraph).toHaveBeenCalled());
+  });
+
   it.each(["resolve", "reject"])("admits a deferred %s after StrictMode effect replay", async (outcome) => {
     let resolve, reject;
     const pending = new Promise((yes, no) => { resolve = yes; reject = no; });
