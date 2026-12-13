@@ -24,33 +24,34 @@
 
 ## Features
 
-- **Upload backup files** -- Import `.bak` (compressed) or `.json` ReadEra exports directly; compressed files are decompressed automatically
-- **Browse your library** -- View all books with cover art, author, and citation counts at a glance
+- **Import a ReadEra backup** -- Choose a `.bak` backup or `.json` export from your device. Files are read in your browser; `.bak` archives are not uploaded to a server.
+- **Browse your library** -- View all books with author and citation counts at a glance
 - **Recent highlights** -- Browse saved passages by day, week, or month; filter to one book and reverse the chronology. Previous/Next controls show 50 highlights per page to keep large libraries responsive; changing scope, grouping, or order returns to the first page.
 - **Continue reading** -- Return to the most recently read book and see how many highlights you saved this week
-- **Search and filter** -- Find citations by text, filter by type (highlights, notes, bookmarks), and sort books by date or note count
+- **Search and filter** -- Search book titles, citation text, and notes; filter and sort library results
 - **Copy to clipboard** -- Export individual quotes or notes with one click, formatted and ready to paste
-- **Dark mode** -- Full dark theme with an amber accent, toggled from the settings page
+- **Dark interface** -- A dark-only theme with amber accents
 - **Responsive design** -- Works on desktop, tablet, and mobile with a layout that adapts to any screen
 - **Offline support** -- Installed as a PWA with a service worker, so the app loads and works without a network connection
 - **Client-side only** -- All data stays in your browser via IndexedDB with localStorage fallback; nothing is sent to a server
 
-### Import and result feedback
+### Importing files
 
-- Import shows reading and saving status. Wait for the current operation to finish before choosing another file or loading the library again.
-- Import errors and backup warnings remain visible on the upload page. After a save error, the parsed backup remains available for retrying.
+- Import happens locally in your browser. The app accepts ReadEra `.json` exports and compressed `.bak` backups; a `.bak` is read from its `library.json` entry, or from its `docs_N.json` entries when there is no library file.
+- Other archive entries are ignored. Documents with missing titles or invalid metadata/citations are skipped with a warning; usable documents can still be imported. Any minimum-citation threshold you choose also excludes books below that count.
+- Import shows reading and saving status. Wait for the current operation to finish before choosing another file or loading the library again. Import errors and backup warnings remain visible; after a save error, the parsed backup remains available for retry.
+- A JSON file downloaded from this app is an analysis export, not a restorable ReadEra backup. It cannot be imported to restore your library.
 - Insights shows how many matching books are visible and offers **Show more** until all results are available.
 - Insights uses a lazy-loaded `react-force-graph-2d` canvas. Select a book node to inspect citations, drag nodes, or pan and zoom. The layout stops after at most 100 ticks or 2.5 seconds and redraws pause when settled; changing selection preserves the layout. The list remains available if the graph cannot load.
 - Changing citation search, color filters, or sorting returns pagination to the first page.
 
-### Search and export scope
+### Search and export
 
-- **Titles** searches book titles; **Citations** searches citation text and notes across the library; **Insights** explores citation matches across books. Search on a book page stays within that book's citation text.
+- **Titles** searches book titles; **Citations** searches citation text and notes across the library; **Insights** explores citation matches across books. Search on a book page stays within that book's citations and notes; matches identify which field matched.
 - The search field stays mounted and keeps its query when you switch modes, so the same phrase can be tried in another scope. Press `/` anywhere outside a text field to focus search; **Escape** dismisses recent searches without clearing the query.
-- **Library** and **Recent** are always labeled destinations in the header and mark the current page. Upload stays available but secondary, since importing is occasional.
+- Opening a matching book and returning to the results restores the library search, filters, and result position.
 - Color filters display their names and counts, with a check mark on the active filter. Pagination names each action and identifies the current page.
-- **Copy filtered citations** and **Download filtered Markdown** include all citations matching the book page's search and color filter, not just the current page.
-- **Download complete book JSON** includes every citation in that book. **Download complete library JSON** includes every book and citation in the library, regardless of active filters.
+- Book-level filtered copy and Markdown exports include all citations matching the current search and color filter, not only the visible page; selecting an individual match scopes the export to that citation. JSON exports contain the complete book or library, regardless of active filters; these are analysis files, not restorable backups.
 
 ### Small-screen and touch layouts
 
