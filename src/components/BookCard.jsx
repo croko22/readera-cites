@@ -7,11 +7,18 @@ import {
 } from "./ui/accordion";
 import { Progress } from "./ui/progress";
 import { Badge } from "./ui/badge";
-import { getBookTitle, getBookAuthor, getBookProgress } from "../lib/readeraVocab";
+import {
+  getBookTitle,
+  getBookAuthor,
+  getBookProgress,
+  getBookCitationCount,
+  isFavoriteBook,
+} from "../lib/readeraVocab";
 
 export const BookCard = ({ libro, bookKey }) => {
   const progress = getBookProgress(libro)?.percent ?? 0;
   const title = getBookTitle(libro);
+  const citationCount = getBookCitationCount(libro);
 
   return (
     <AccordionItem
@@ -28,14 +35,14 @@ export const BookCard = ({ libro, bookKey }) => {
             >
               <h5 className="mb-0 flex flex-wrap items-center gap-2 text-base font-semibold leading-snug tracking-tight text-foreground">
                 <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{title}</span>
-                {libro.data.doc_favorites_time !== 0 && (
+                {isFavoriteBook(libro) && (
                   <Badge className="border border-primary bg-primary text-primary-foreground">Fav</Badge>
                 )}
               </h5>
               <p className="mt-0.5 truncate text-sm text-muted-foreground">{getBookAuthor(libro)}</p>
             </Link>
             <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">
-              {libro.citations.length} quotes
+              {citationCount} {citationCount === 1 ? "quote" : "quotes"}
             </span>
           </div>
         <AccordionTrigger
