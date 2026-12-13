@@ -66,3 +66,10 @@ it.each([
 
   expect(screen.getByText(label)).toBeInTheDocument();
 });
+
+it("uses a level-two title heading with a separate disclosure", () => {
+  renderBookCard(book);
+  const heading = screen.getByRole("heading", { level: 2, name: title });
+  expect(heading.querySelector("a")).toHaveAttribute("href", "/book/b1");
+  expect(heading.querySelector("button")).toBeNull();
+});

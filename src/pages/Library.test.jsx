@@ -1,6 +1,10 @@
 beforeEach(() => {
   vi.clearAllMocks();
+  Object.defineProperty(window, "scrollY", { configurable: true, value: 0 });
   vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function () {
+    return { top: this.hasAttribute("data-virtual-list") ? -window.scrollY : 0, height: 0, width: 1000 };
+  });
 });
 afterEach(() => vi.restoreAllMocks());
 import React from "react";
@@ -17,6 +21,12 @@ vi.mock("../lib/booksStorage", () => ({
   addSearchHistory: vi.fn(async () => {}), clearSearchHistory: vi.fn(async () => {}),
 }));
 vi.mock("../lib/exportUtils", async (importOriginal) => ({ ...await importOriginal(), downloadFile: vi.fn() }));
+
+async function scrollResults(y) {
+  Object.defineProperty(window, "scrollY", { configurable: true, value: y });
+  fireEvent.scroll(window);
+  await new Promise(resolve => requestAnimationFrame(resolve));
+}
 
 const books = ["Deep Work", "Another Book"].map((title, index) => ({
   data: { doc_md5: `b${index}`, doc_file_name_title: title, doc_favorites_time: 0 },
@@ -87,20 +97,26 @@ it("bounds title and citation groups, expands without losing results, and resets
   await screen.findByRole("link", { name: "Book 0" });
   expect(screen.queryByRole("link", { name: "Book 40" })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Show more books" }));
-  expect(screen.getByRole("link", { name: "Book 79" })).toBeInTheDocument();
+  await scrollResults(79 * 88);
+  expect(await screen.findByRole("link", { name: "Book 79" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Show more books" }));
-  expect(screen.getByRole("link", { name: "Book 84" })).toBeInTheDocument();
+  await scrollResults(84 * 88);
+  expect(await screen.findByRole("link", { name: "Book 84" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Show more books" })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("radio", { name: "Citations: search all citations" }));
   fireEvent.change(screen.getByRole("textbox", { name: "Search all citations" }), { target: { value: "world" } });
-  expect(screen.getAllByRole("button", { name: /^Open Book/ })).toHaveLength(40);
+  await scrollResults(0);
+  expect((await screen.findAllByRole("button", { name: /^Open Book/ })).length).toBeLessThan(15);
   fireEvent.click(screen.getByRole("button", { name: "Show more matching books" }));
-  expect(screen.getAllByRole("button", { name: /^Open Book/ })).toHaveLength(80);
+  await scrollResults(79 * 390);
+  expect(await screen.findByRole("button", { name: "Open Book 79" })).toBeInTheDocument();
+  expect(screen.getAllByRole("button", { name: /^Open Book/ }).length).toBeLessThan(15);
   fireEvent.click(screen.getByRole("button", { name: "Show more matching books" }));
-  expect(screen.getAllByRole("button", { name: /^Open Book/ })).toHaveLength(85);
+  await scrollResults(84 * 390);
+  expect(await screen.findByRole("button", { name: "Open Book 84" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Show more matching books" })).not.toBeInTheDocument();
   fireEvent.change(screen.getByRole("textbox", { name: "Search all citations" }), { target: { value: "worl" } });
-  expect(screen.getAllByRole("button", { name: /^Open Book/ })).toHaveLength(40);
+  expect(screen.queryByRole("button", { name: "Open Book 84" })).not.toBeInTheDocument();
 });
 
 it("retains Insights book identity while typing and still applies secondary filters", () => {
@@ -133,7 +149,7 @@ it.each(["exact", "all"])("restores progressive rows and %s result focus after r
     citations: Array.from({ length: 4 }, (_, j) => ({ note_body: `world ${i}-${j}`, note_page: j })),
   })));
   render(<MemoryRouter initialEntries={[{ pathname: "/", key: crypto.randomUUID(), state: {
-    libraryContext: { filters: { searchMode: "citations", searchText: "world" }, citationLimit: 80, titleLimit: 80 },
+    libraryContext: { filters: { searchMode: "citations", searchText: "world" }, citationLimit: 80, titleLimit: 80, virtualState: { focused: 79 } },
   } }]}><Routes><Route path="/" element={<Library />} /><Route path="/book/:id" element={<Book />} /></Routes></MemoryRouter>);
   await screen.findByRole("button", { name: "Open Restored 79" });
   expect(screen.queryByRole("button", { name: "Open Restored 80" })).not.toBeInTheDocument();
@@ -260,6 +276,8 @@ it("prefers a newer keyed return snapshot after UI Back, query change and browse
   fireEvent.click(screen.getByRole("link", { name: "Back to Library" }));
   fireEvent.change(await screen.findByRole("textbox", { name: "Search all citations" }), { target: { value: "world" } });
   fireEvent.click(screen.getByRole("button", { name: "Show more matching books" }));
+  await scrollResults(49 * 390);
+  await screen.findByRole("button", { name: "Open Roundtrip 50" });
   const key = "citation:roundtrip-50:0";
   const result = document.querySelector(`[data-library-focus="${key}"]`);
   result.focus();
@@ -272,4 +290,65 @@ it("prefers a newer keyed return snapshot after UI Back, query change and browse
   await waitFor(() => expect(document.activeElement).toHaveAttribute("data-library-focus", key));
   expect(window.scrollTo).toHaveBeenLastCalledWith(0, 2300);
   Object.defineProperty(window, "scrollY", { configurable: true, value: 0 });
+});
+
+it.each([
+  ["title", "Back to Library"], ["title", "Browser Back"],
+  ["citations", "Back to Library"], ["citations", "Browser Back"],
+])("bounds 1k × 100 expanded %s results and restores the last row with %s", async (mode, back) => {
+  getBooks.mockResolvedValue(Array.from({ length: 1000 }, (_, i) => ({
+    data: { doc_md5: `scale-${i}`, doc_file_name_title: `Scale ${i}`, doc_favorites_time: 0 },
+    citations: Array.from({ length: 100 }, (_, j) => ({ note_body: `world ${i}-${j}`, note_page: j })),
+  })));
+  render(<MemoryRouter initialEntries={[{ pathname: "/", key: crypto.randomUUID() }]}><HistoryBack /><Routes>
+    <Route path="/" element={<Library />} /><Route path="/book/:id" element={<Book />} />
+  </Routes></MemoryRouter>);
+  await screen.findByRole("link", { name: "Scale 0" });
+  if (mode === "citations") {
+    fireEvent.click(screen.getByRole("radio", { name: "Citations: search all citations" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Search all citations" }), { target: { value: "world" } });
+    expect(screen.getByText("Found matches in 1000 books")).toBeInTheDocument();
+  }
+  const more = mode === "title" ? "Show more books" : "Show more matching books";
+  for (let i = 0; i < 24; i++) fireEvent.click(screen.getByRole("button", { name: more }));
+  expect(screen.queryByRole("button", { name: more })).not.toBeInTheDocument();
+  expect(document.querySelectorAll("[data-virtual-index]").length).toBeLessThan(25);
+  await scrollResults(999 * (mode === "title" ? 88 : 390));
+  let target;
+  if (mode === "title") {
+    const disclosure = await screen.findByRole("button", { name: "Book details for Scale 999" });
+    fireEvent.click(disclosure);
+    expect(disclosure).toHaveAttribute("aria-expanded", "true");
+    target = screen.getByRole("link", { name: "Scale 999" });
+  } else {
+    await screen.findByRole("button", { name: "Open Scale 999" });
+    target = document.querySelector('[data-library-focus="citation:scale-999:2"]');
+  }
+  target.focus();
+  const focusKey = target.dataset.libraryFocus;
+  const position = window.scrollY;
+  fireEvent.click(target);
+  await screen.findByRole("heading", { name: "Scale 999" });
+  fireEvent.click(screen.getByRole(back === "Browser Back" ? "button" : "link", { name: back }));
+  await waitFor(() => expect(document.activeElement).toHaveAttribute("data-library-focus", focusKey));
+  expect(window.scrollTo).toHaveBeenLastCalledWith(0, position);
+  expect(document.querySelectorAll("[data-virtual-index]").length).toBeLessThan(25);
+  expect(screen.queryByRole("button", { name: more })).not.toBeInTheDocument();
+  if (mode === "title") expect(screen.getByRole("button", { name: "Book details for Scale 999" })).toHaveAttribute("aria-expanded", "true");
+});
+
+it("navigates disclosure arrows to the last incrementally available book without mounting the middle", async () => {
+  getBooks.mockResolvedValue(Array.from({ length: 1000 }, (_, i) => ({
+    data: { doc_md5: `keys-${i}`, doc_file_name_title: `Keys ${i}`, doc_favorites_time: 0 }, citations: [],
+  })));
+  render(<MemoryRouter initialEntries={[{ pathname: "/", key: crypto.randomUUID() }]}><Library /></MemoryRouter>);
+  const first = await screen.findByRole("button", { name: "Book details for Keys 0" });
+  first.focus();
+  fireEvent.keyDown(first, { key: "End" });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Book details for Keys 39" })).toHaveFocus());
+  fireEvent.click(screen.getByRole("button", { name: "Show more books" }));
+  fireEvent.keyDown(document.activeElement, { key: "End" });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Book details for Keys 79" })).toHaveFocus());
+  expect(screen.queryByRole("button", { name: "Book details for Keys 80" })).not.toBeInTheDocument();
+  expect(document.querySelectorAll("[data-virtual-index]").length).toBeLessThan(25);
 });

@@ -53,6 +53,15 @@
 - Color filters display their names and counts, with a check mark on the active filter. Pagination names each action and identifies the current page.
 - Book-level filtered copy and Markdown exports include all citations matching the current search and color filter, not only the visible page; selecting an individual match scopes the export to that citation. JSON exports contain the complete book or library, regardless of active filters; these are analysis files, not restorable backups.
 
+### Large libraries
+
+- Titles and grouped citation results use a measured, variable-height window on the **document scroll**, not a separate scrolling panel. Only nearby rows (plus the focused row) are mounted, even after expansion. Resizing and opening book details remeasure row heights.
+- **Show more books** / **Show more matching books** adds 40 books at a time without discarding results. Scroll down again after each expansion. Citation groups preview three matches; **View all … matches** opens every match in that book.
+- Tab and Shift+Tab move through logical neighboring rows, including offscreen rows. On book-details arrows, Up/Down moves between books and Home/End reaches the first/last currently available book. Opening a book and using browser Back or **Back to Library** restores expanded limits, details, focus and scroll. Changing filters resets incremental access and returns to the top.
+- Browser Find and assistive-technology heading lists see mounted rows only; use the app's search to search the complete library.
+
+To check the last expanded entry in Edge with a 1,000-book fixture: in **Titles**, press Ctrl+End, click **Show more books**, then press Ctrl+End again; repeat until the control disappears (24 expansions from the initial 40). Press Ctrl+End once more after layout settles, then scroll up slightly past the footer to book 1,000. For citation groups, choose **Citations**, search `world`, and repeat using **Show more matching books**. Use the document scrollbar (not a nested panel); after a large jump, let measured heights settle before the final Ctrl+End. Open the last title or matching passage and test both browser Back and **Back to Library**. Repeat after resizing and expanding book details; verify the focused control remains visible.
+
 ### Small-screen and touch layouts
 
 - Search modes move below the input on narrow screens; all modes remain available.

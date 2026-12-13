@@ -32,9 +32,12 @@ export function useLibraryNavigation(filters, ready, books, viewState = {}) {
   latest.current = filters;
   const remember = (extras = {}) => {
     if (revision.current !== libraryRevision) return undefined;
+    if (viewState.virtualState) viewState.virtualState.y = window.scrollY;
     const context = {
       ...initial.current, ...contexts.get(location.key), ...viewState, ...extras, filters: latest.current,
       scrollY: window.scrollY, libraryKey: location.key, libraryRevision,
+      focusOffset: document.activeElement?.closest("[data-virtual-index]")
+        ? document.activeElement.getBoundingClientRect().top : undefined,
       focusLabel: document.activeElement?.getAttribute("aria-label"),
       focusKey: document.activeElement?.dataset?.libraryFocus,
       focusHref: document.activeElement?.getAttribute("href"),
@@ -55,15 +58,22 @@ export function useLibraryNavigation(filters, ready, books, viewState = {}) {
     if (!initial.current) window.scrollTo(0, 0);
     if (!ready) return;
     const context = initial.current;
+    let adjustment;
     const frame = requestAnimationFrame(() => {
       const field = context && Array.from(document.querySelectorAll("[aria-label], [data-library-focus], a[href]"))
         .find((el) => (context.focusKey && el.dataset.libraryFocus === context.focusKey) ||
-          (context.focusLabel && el.getAttribute("aria-label") === context.focusLabel) ||
+          (!context.focusKey && context.focusLabel && el.getAttribute("aria-label") === context.focusLabel) ||
           (context.focusHref && el.getAttribute("href") === context.focusHref));
       field?.focus({ preventScroll: true });
       window.scrollTo(0, context?.scrollY || 0);
+      // After remeasurement (including a width change), keep the same control
+      // at its previous viewport position rather than a stale absolute offset.
+      if (field && Number.isFinite(context.focusOffset)) adjustment = requestAnimationFrame(() => {
+        const delta = field.getBoundingClientRect().top - context.focusOffset;
+        if (Math.abs(delta) > 1) window.scrollTo(0, window.scrollY + delta);
+      });
     });
-    return () => cancelAnimationFrame(frame);
+    return () => { cancelAnimationFrame(frame); cancelAnimationFrame(adjustment); };
   }, [ready]);
   return { remember, initialContext: initial.current };
 }

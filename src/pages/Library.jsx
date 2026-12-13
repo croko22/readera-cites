@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useMemo } from "react";
+import React, { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { FaRedo, FaRegStar, FaStar, FaTimes } from "react-icons/fa";
 import {
@@ -10,6 +10,7 @@ import {
   Search as SearchIcon,
 } from "lucide-react";
 import { Search } from "../components/Search";
+import { VirtualList } from "../components/VirtualList";
 import { BookCard } from "../components/BookCard";
 import { LibraryPulse } from "../components/LibraryPulse";
 import { LibrarySkeleton } from "../components/Skeleton";
@@ -270,7 +271,10 @@ const FilterToolbar = ({ filters, onExport }) => {
   );
 };
 
-const CitationResults = ({ results, limit, onMore, searchText, onOpenBook, onClear }) => {
+const bookKey = book => book.data.doc_md5;
+const resultKey = result => bookKey(result.book);
+
+const CitationResults = ({ results, limit, onMore, searchText, onOpenBook, onClear, virtualState }) => {
   if (results.length === 0) {
     return (
       <EmptyState
@@ -290,22 +294,23 @@ const CitationResults = ({ results, limit, onMore, searchText, onOpenBook, onCle
           Found matches in {results.length} book{results.length !== 1 ? "s" : ""}
         </p>
       </div>
-      <div className="space-y-4">
-        {results.slice(0, limit).map(({ book, matches }) => (
+      <VirtualList items={results.slice(0, limit)} getKey={resultKey} estimateHeight={390} snapshot={virtualState}>
+        {({ book, matches }) => (
           <div
             key={book.data.doc_md5}
-            className="panel motion-lift overflow-hidden rounded-xl border-border"
+            className="panel mb-4 overflow-hidden rounded-xl border-border"
           >
-            <button
+            <h2 className="m-0"><button
               type="button"
+              data-library-focus={`open:${book.data.doc_md5}`}
               className="w-full cursor-pointer border-b border-border bg-card px-4 py-3 text-left transition-colors hover:bg-secondary/40"
               onClick={() => onOpenBook(book.data.doc_md5, { citationQuery: searchText })}
               aria-label={`Open ${getBookTitle(book)}`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h5 className="mr-4 min-w-0 text-lg font-bold text-foreground transition-colors hover:text-primary [overflow-wrap:anywhere]">
+                <span className="mr-4 min-w-0 text-lg font-bold text-foreground transition-colors hover:text-primary [overflow-wrap:anywhere]">
                   {getBookTitle(book)}
-                </h5>
+                </span>
                 <span className="whitespace-nowrap rounded-full border border-border bg-secondary px-2 py-0.5 text-xs font-semibold text-secondary-foreground">
                   {matches.length} match{matches.length !== 1 ? "es" : ""}
                 </span>
@@ -315,7 +320,7 @@ const CitationResults = ({ results, limit, onMore, searchText, onOpenBook, onCle
                   {getBookAuthor(book)}
                 </p>
               )}
-            </button>
+            </button></h2>
             <div className="space-y-2 bg-secondary/30 px-4 py-2">
               {matches.slice(0, 3).map((cite, idx) => {
                 const match = getCitationMatch(cite, searchText);
@@ -350,14 +355,14 @@ const CitationResults = ({ results, limit, onMore, searchText, onOpenBook, onCle
               )}
             </div>
           </div>
-        ))}
-      </div>
+        )}
+      </VirtualList>
       {results.length > limit && <Button variant="outline" className="mt-3 min-h-11" onClick={onMore}>Show more matching books</Button>}
     </>
   );
 };
 
-const LibraryBooks = ({ books, limit, onMore, onReset }) => {
+const LibraryBooks = ({ books, limit, onMore, onReset, virtualState, openBook, onOpenChange }) => {
   if (books && books.length === 0) {
     return (
       <EmptyState
@@ -372,10 +377,10 @@ const LibraryBooks = ({ books, limit, onMore, onReset }) => {
 
   return (
     <>
-      <Accordion type="single" collapsible className="space-y-2">
-        {books?.slice(0, limit).map((libro) => (
-          <BookCard key={libro.data.doc_md5} libro={libro} bookKey={libro.data.doc_md5} />
-        ))}
+      <Accordion type="single" collapsible value={openBook} onValueChange={onOpenChange}>
+        <VirtualList items={books?.slice(0, limit) || []} getKey={bookKey} estimateHeight={88} snapshot={virtualState}>
+          {libro => <div className="pb-2"><BookCard libro={libro} bookKey={libro.data.doc_md5} /></div>}
+        </VirtualList>
       </Accordion>
       {books?.length > limit && <Button variant="outline" className="mt-3 min-h-11" onClick={onMore}>Show more books</Button>}
     </>
@@ -416,11 +421,17 @@ export const Library = () => {
   const [limits, setLimits] = useState(() => ({
     queryKey, titleLimit: initialContext?.titleLimit || PAGE_SIZE,
     citationLimit: initialContext?.citationLimit || PAGE_SIZE,
+    virtualState: initialContext?.virtualState || {}, openBook: initialContext?.openBook || "",
   }));
   // Reset for new filters, not for storage resolving on a restored visit.
-  if (limits.queryKey !== queryKey) setLimits({ queryKey, titleLimit: PAGE_SIZE, citationLimit: PAGE_SIZE });
+  if (limits.queryKey !== queryKey) setLimits({ queryKey, titleLimit: PAGE_SIZE, citationLimit: PAGE_SIZE, virtualState: {}, openBook: "" });
+  const previousQuery = useRef(queryKey);
+  useEffect(() => {
+    if (previousQuery.current !== queryKey) window.scrollTo(0, 0);
+    previousQuery.current = queryKey;
+  }, [queryKey]);
   const { remember } = useLibraryNavigation(filters.state, !loading, Books, {
-    titleLimit: limits.titleLimit, citationLimit: limits.citationLimit,
+    titleLimit: limits.titleLimit, citationLimit: limits.citationLimit, virtualState: limits.virtualState, openBook: limits.openBook,
   });
   const {
     searchText,
@@ -503,6 +514,8 @@ export const Library = () => {
       {searchMode === "citations" ? (
         hasCitationQuery ? (
           <CitationResults
+            key={queryKey}
+            virtualState={limits.virtualState}
             results={citationResults ?? []}
             limit={limits.citationLimit}
             onMore={() => setLimits(previous => ({ ...previous, citationLimit: previous.citationLimit + PAGE_SIZE }))}
@@ -529,7 +542,9 @@ export const Library = () => {
       ) : (
         <>
           <FilterToolbar filters={filters} onExport={handleExportLibrary} />
-          <LibraryBooks books={filteredBooks} limit={limits.titleLimit}
+          <LibraryBooks key={queryKey} books={filteredBooks} limit={limits.titleLimit}
+            virtualState={limits.virtualState} openBook={limits.openBook}
+            onOpenChange={openBook => setLimits(previous => ({ ...previous, openBook }))}
             onMore={() => setLimits(previous => ({ ...previous, titleLimit: previous.titleLimit + PAGE_SIZE }))}
             onReset={restoreChanges} />
         </>
