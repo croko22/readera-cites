@@ -22,7 +22,9 @@ function App() {
       <ToTopButton />
       <Header />
       <main id="main-content" className="route-stage flex-1 pt-2 sm:pt-3">
-        <div key={location.pathname} className="animate-fade-in-up route-enter">
+        {/* Scaling a document-height list changes its measured viewport coordinates.
+            Keep Library motion opacity-only so Back restoration stays exact. */}
+        <div key={location.pathname} className={location.pathname === "/" ? "animate-library-enter" : "animate-fade-in-up route-enter"}>
           <Routes location={location}>
             <Route path="/" element={<Library />} />
             <Route path="/book/:id" element={<Book />} />
