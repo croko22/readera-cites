@@ -63,7 +63,7 @@ export const Footer = () => {
             <FaGithub className="text-sm" />
             <span>Source</span>
           </a>
-          <span className="text-[10px] tracking-wide text-muted-foreground/70">
+          <span className="text-[10px] tracking-wide text-muted-foreground">
             v{APP_VERSION}
           </span>
         </div>
@@ -71,7 +71,7 @@ export const Footer = () => {
 
       {/* Bottom bar */}
       <div className="border-t border-border">
-        <p className="py-3 text-center text-[11px] text-muted-foreground/70">
+        <p className="py-3 text-center text-[11px] text-muted-foreground">
           Built by{" "}
           <a
             href="https://github.com/croko22"

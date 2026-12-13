@@ -81,10 +81,16 @@ export const Settings = () => {
         {/* Default Citation Filter */}
         <Card className="panel border-border">
           <CardHeader>
-            <CardTitle className="text-lg text-foreground">
+            <h2
+              id="default-citation-filter-title"
+              className="text-lg font-semibold leading-none tracking-tight text-foreground"
+            >
               Default Citation Filter
-            </CardTitle>
-            <CardDescription className="text-muted-foreground">
+            </h2>
+            <CardDescription
+              id="default-citation-filter-description"
+              className="text-muted-foreground"
+            >
               Minimum citations per book used as the initial filter when
               uploading a new library file.
             </CardDescription>
@@ -96,7 +102,11 @@ export const Settings = () => {
                 updateSettings({ defaultFilter: Number(val) })
               }
             >
-              <SelectTrigger className="w-40 bg-secondary border-border text-foreground">
+              <SelectTrigger
+                aria-labelledby="default-citation-filter-title"
+                aria-describedby="default-citation-filter-description"
+                className="w-40 bg-secondary border-border text-foreground"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -114,10 +124,10 @@ export const Settings = () => {
         {storageInfo && storageInfo.backend !== "none" && (
           <Card className="panel border-border">
             <CardHeader>
-              <CardTitle className="text-lg text-foreground flex items-center gap-2">
+              <h2 className="flex items-center gap-2 text-lg font-semibold leading-none tracking-tight text-foreground">
                 <HardDrive className="h-5 w-5 text-primary" />
                 Storage
-              </CardTitle>
+              </h2>
               <CardDescription className="text-muted-foreground">
                 Current data usage and storage backend.
               </CardDescription>
@@ -168,7 +178,9 @@ export const Settings = () => {
         {/* Clear All Data */}
         <Card className="panel border-border">
           <CardHeader>
-            <CardTitle className="text-lg text-foreground">Data</CardTitle>
+            <h2 className="text-lg font-semibold leading-none tracking-tight text-foreground">
+              Data
+            </h2>
             <CardDescription className="text-muted-foreground">
               Remove all stored books and reset settings to defaults.
             </CardDescription>
@@ -178,9 +190,9 @@ export const Settings = () => {
               <AlertDialogTrigger asChild>
                 <Button
                   variant="outline"
-                  className="gap-2 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  className="gap-2 border-destructive/40 text-secondary-foreground hover:bg-destructive/10"
                 >
-                  <Trash2 className="h-4 w-4" />
+                  <Trash2 className="h-4 w-4 text-destructive" />
                   Clear all data
                 </Button>
               </AlertDialogTrigger>
@@ -194,7 +206,10 @@ export const Settings = () => {
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel className="bg-secondary border-border text-secondary-foreground hover:bg-secondary/80">Cancel</AlertDialogCancel>
-                  <AlertDialogAction onClick={handleClearAll} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
+                  <AlertDialogAction
+                    onClick={handleClearAll}
+                    className="bg-destructive/80 text-destructive-foreground hover:bg-destructive/70"
+                  >
                     Clear everything
                   </AlertDialogAction>
                 </AlertDialogFooter>
@@ -221,7 +236,10 @@ export const Settings = () => {
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel className="bg-secondary border-border text-secondary-foreground hover:bg-secondary/80">Cancel</AlertDialogCancel>
-                  <AlertDialogAction onClick={clearSearchHistory} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
+                  <AlertDialogAction
+                    onClick={clearSearchHistory}
+                    className="bg-destructive/80 text-destructive-foreground hover:bg-destructive/70"
+                  >
                     Clear history
                   </AlertDialogAction>
                 </AlertDialogFooter>
