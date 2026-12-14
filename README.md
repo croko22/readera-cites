@@ -9,6 +9,13 @@
 
 ![ReadEra Cites Promo](docs/readera-cites-promo.gif)
 
+## v2.2.0
+
+- Open an exact citation or note from search and return to the same results, filters, and scroll position.
+- Browse large libraries with virtualized results, faster Insights previews, and a more compact mobile layout.
+- Import large backups in a background worker and get clear warnings about malformed documents.
+- Use improved keyboard navigation, clearer Settings controls, and higher-contrast text.
+
 ## v2.1.2
 
 - Share citation clipboard delivery between single and bulk copy flows, including reliable fallback cleanup.
